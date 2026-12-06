@@ -16,36 +16,50 @@
 <body>
 <div id="sprite"></div>
 
-<main id="home"><div class="box">
-  <div id="fan" aria-hidden="true"></div>
-  <h1 id="logo">Davra</h1>
-  <div id="tag">Do‘stlaring bilan o‘yna. Davrani boshlang.</div>
-  <div class="stack">
-    <input type="text" id="nm" maxlength="14" placeholder="Ismingiz" autocomplete="off" aria-label="Ismingiz">
-    <div class="av" id="avs" role="group" aria-label="Rasm tanlang"></div>
-    <button class="btn p" id="mk">🎴 UNO xona ochish</button>
-    <button class="btn" id="domino-open">🁫 DOMINO o'ynash</button>
-    <div class="row"><input type="text" id="cd" maxlength="4" placeholder="XONA KODI" autocomplete="off" aria-label="Xona kodi"><button class="btn" id="jn">Kirish</button></div>
-    <button class="btn" id="solo">Botlar bilan UNO o'ynash</button>
-    <button class="btn" id="adminOpen" hidden>🛡 Admin panel</button>
-    <button class="link" id="invite" hidden>Do'stlarni taklif qilish</button>
-    <small id="refs" hidden></small>
-    <section class="social" id="social" hidden>
-      <div class="social-card profile-card">
-        <div class="social-kicker">SIZNING DAVRANGIZ</div>
-        <div class="profile-head"><div class="profile-avatar" id="profile-avatar">🎮</div><div><b id="profile-name">O‘yinchi</b><small id="profile-handle">Davra a’zosi</small></div></div>
-        <div class="profile-stats"><div><b id="p-games">0</b><small>O‘yinlar</small></div><div><b id="p-wins">0</b><small>G‘alabalar</small></div><div><b id="p-refs">0</b><small>Takliflar</small></div></div>
-        <div class="challenge-head"><b id="challenge-label">Haftalik challenge</b><small id="challenge-count">0/5</small></div><div class="challenge-track"><i id="challenge-fill"></i></div>
-      </div>
-      <div class="social-card leader-card">
-        <div class="leader-head"><div><div class="social-kicker">RAQOBAT MAYDONI</div><b>🏆 Reyting</b></div><button class="link" id="lb-refresh">Yangilash ↻</button></div>
-        <div class="leader-filters"><select id="lb-game"><option value="all">Barcha o‘yinlar</option><option value="uno">UNO</option><option value="domino">DOMINO</option></select><select id="lb-period"><option value="week">Haftalik</option><option value="all">Umumiy</option></select></div>
-        <div id="leaderboard-list" class="leaderboard-list"><small>Reyting yuklanmoqda…</small></div>
-      </div>
-    </section>
-    <button class="link" id="rl0">O'yin qoidalari</button>
-  </div>
-</div></main>
+<main id="home" class="shell">
+<div class="pages">
+ <section class="page on" id="pg-play" aria-label="O'yna">
+  <header class="brand"><div id="fan" aria-hidden="true"></div><h1 id="logo">Davra</h1><p id="tag">Do‘stlaring bilan o‘yna. Davrani boshlang.</p></header>
+  <div class="who"><div class="av" id="avs" role="group" aria-label="Rasm tanlang"></div><input type="text" id="nm" maxlength="14" placeholder="Ismingiz" autocomplete="off" aria-label="Ismingiz"></div>
+  <article class="game uno"><div><h2>UNO</h2><p>2–10 o‘yinchi. Do‘stlar bilan yoki botlarga qarshi.</p></div><div class="acts"><button class="btn p" id="mk">Xona ochish</button><button class="btn" id="solo">Botlar bilan</button></div></article>
+  <article class="game domino"><div><h2>Domino</h2><p>Klassik qoidalar, tez raundlar.</p></div><div class="acts"><button class="btn p" id="domino-open">O‘ynash</button></div></article>
+  <div class="join"><label for="cd">Do‘st xona kodini yubordimi?</label><div class="row"><input type="text" id="cd" maxlength="4" placeholder="KOD" autocomplete="off"><button class="btn" id="jn">Kirish</button></div></div>
+ </section>
+ <section class="page" id="pg-top" aria-label="Reyting">
+  <h2>Reyting</h2><p>Eng ko‘p yutgan o‘yinchilar.</p>
+  <article class="social-card leader-card">
+   <div class="leader-head"><b>Peshqadamlar</b><button class="link" id="lb-refresh">Yangilash</button></div>
+   <div class="leader-filters"><select id="lb-game"><option value="all">Barcha o‘yinlar</option><option value="uno">UNO</option><option value="domino">DOMINO</option></select><select id="lb-period"><option value="week">Haftalik</option><option value="all">Umumiy</option></select></div>
+   <div id="leaderboard-list" class="leaderboard-list"><small>Reyting yuklanmoqda…</small></div>
+  </article>
+ </section>
+ <section class="page" id="pg-friends" aria-label="Do'stlar">
+  <h2>Do‘stlarni chaqiring</h2><p>Havolangiz orqali kirgan har bir do‘st sizning takliflaringizga qo‘shiladi.</p>
+  <button class="btn p" id="invite" hidden>Taklif havolasini yuborish</button>
+  <small id="refs" hidden></small>
+  <p class="note tg-off">Taklif havolasi faqat Telegram ichida ishlaydi. Brauzerda o‘ynasangiz, xona ichidagi «Ulashish» tugmasidan foydalaning.</p>
+  <article class="social-card"><b>Qanday ishlaydi</b><ol class="steps"><li>Havolani do‘stingizga yuboring.</li><li>U havolani bosib, Davra’ga kiradi.</li><li>Takliflar soni profilingizda ko‘rinadi.</li></ol></article>
+ </section>
+ <section class="page" id="pg-me" aria-label="Profil">
+  <h2>Profil</h2>
+  <article class="social-card profile-card">
+   <div class="profile-head"><div class="profile-avatar" id="profile-avatar">🎮</div><div><b id="profile-name">O‘yinchi</b><small id="profile-handle">Davra a’zosi</small></div></div>
+   <div class="profile-stats"><div><b id="p-games">0</b><small>O‘yinlar</small></div><div><b id="p-wins">0</b><small>G‘alabalar</small></div><div><b id="p-refs">0</b><small>Takliflar</small></div></div>
+   <div class="challenge-head"><b id="challenge-label">Haftalik challenge</b><small id="challenge-count">0/5</small></div><div class="challenge-track"><i id="challenge-fill"></i></div>
+  </article>
+  <p class="note tg-off">Statistika Telegram orqali kirganingizda saqlanadi.</p>
+  <button class="btn" id="adminOpen" hidden>Admin panel</button>
+  <button class="btn" id="rl0">O‘yin qoidalari</button>
+ </section>
+</div>
+<nav id="tabs" aria-label="Bo'limlar">
+ <button data-tab="play"><svg viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></svg>O‘yna</button>
+ <button data-tab="top"><svg viewBox="0 0 24 24"><path d="M6 20v-9M12 20V5M18 20v-6"/></svg>Reyting</button>
+ <button data-tab="friends"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3.3 2.8-5 5.5-5s4.9 1.7 5.5 5M16 5.2a3.2 3.2 0 0 1 0 5.6M17.5 14.3c1.7.5 3 2 3.5 4.7"/></svg>Do‘stlar</button>
+ <button data-tab="me"><svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c.8-4 3.5-6 7-6s6.2 2 7 6"/></svg>Profil</button>
+</nav>
+<section id="social" hidden></section>
+</main>
 
 <div id="room" hidden>
   <div id="stage"><div id="table" class="lob">
@@ -115,5 +129,6 @@
 <div id="toast" hidden></div>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script type="module" src="/app.js"></script>
+<script type="module" src="/shell.js"></script>
 </body>
 </html>
