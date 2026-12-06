@@ -1,43 +1,20 @@
 import { DurableObject } from 'cloudflare:workers';
 import * as G from './game.js';
 
-const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ';
-const makeCode = () => {
-  const result = [];
-  const limit = 256 - (256 % ALPHABET.length);
-  while (result.length < 4) {
-    const bytes = new Uint8Array(8);
-    crypto.getRandomValues(bytes);
-    for (const byte of bytes) {
-      if (byte < limit) result.push(ALPHABET[byte % ALPHABET.length]);
-      if (result.length === 4) break;
-    }
-  }
-  return result.join('');
-};
+const L = 'ABCDEFGHJKMNPQRSTUVWXYZ';
+const gen = () => { const a = new Uint8Array(4); crypto.getRandomValues(a); return [...a].map(x => L[x % L.length]).join(''); };
 const room = (env, code) => env.ROOM.get(env.ROOM.idFromName(code));
+const DAY = 864e5;
 
 export default {
-  async fetch(request, env) {
-    const url = new URL(request.url);
-    const match = url.pathname.match(/^\/api\/(ws|has)\/([A-Z]{4})$/);
-
-    if (url.pathname === '/api/new') {
-      for (let attempt = 0; attempt < 8; attempt++) {
-        const code = makeCode();
-        if (await room(env, code).make(code)) return Response.json({ code });
-      }
-      return Response.json({ error: 'Xona yaratib bo‘lmadi. Qayta urinib ko‘ring.' }, { status: 503 });
+  async fetch(req, env) {
+    const u = new URL(req.url), m = u.pathname.match(/^\/api\/(ws|has)\/([A-Z]{4})$/);
+    if (u.pathname === '/api/new') {
+      for (let i = 0; i < 8; i++) { const code = gen(); if (await room(env, code).make(code)) return Response.json({ code }); }
+      return new Response('busy', { status: 503 });
     }
-
-    if (match && match[1] === 'has') {
-      return Response.json({ ok: await room(env, match[2]).has() });
-    }
-
-    if (match && match[1] === 'ws' && request.headers.get('Upgrade')?.toLowerCase() === 'websocket') {
-      return room(env, match[2]).fetch(request);
-    }
-
+    if (m && m[1] === 'has') return Response.json({ ok: await room(env, m[2]).has() });
+    if (m && m[1] === 'ws' && req.headers.get('Upgrade') === 'websocket') return room(env, m[2]).fetch(req);
     return new Response('Not found', { status: 404 });
   }
 };
@@ -46,211 +23,134 @@ export class Room extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
-    ctx.blockConcurrencyWhile(async () => {
-      this.s = (await ctx.storage.get('s')) || null;
-      if (this.s) {
-        // Small state migration for rooms that were open during an update.
-        this.s.rules = { stack: !!this.s.rules?.stack, challenge: true };
-        for (const player of this.s.players || []) player.uno = !!player.uno;
-        if (this.s.g) {
-          if (!('unoCall' in this.s.g)) this.s.g.unoCall = null;
-          if (!('unoMissed' in this.s.g)) this.s.g.unoMissed = null;
-          if (!('challenge' in this.s.g)) this.s.g.challenge = null;
-          if (!('pendingWinner' in this.s.g)) this.s.g.pendingWinner = null;
-        }
-        await ctx.storage.put('s', this.s);
-      }
-    });
+    ctx.blockConcurrencyWhile(async () => { this.s = (await ctx.storage.get('s')) || null; });
   }
 
   async make(code) {
     if (this.s) return false;
-    this.s = G.create(code);
-    await this.save();
-    await this.ctx.storage.setAlarm(Date.now() + 86_400_000);
+    this.s = G.create(code); this.s.exp = Date.now() + DAY;
+    await this.save(); await this.arm();
     return true;
   }
+  has() { return !!this.s; }
+  save() { return this.ctx.storage.put('s', this.s); }
 
-  has() {
-    return !!this.s;
-  }
-
-  save() {
-    return this.ctx.storage.put('s', this.s);
-  }
-
+  // Hozir ulanib turgan o'yinchilar (botlar bu ro'yxatda emas — ular doim "onlayn").
   online() {
-    return new Set(
-      this.ctx.getWebSockets()
-        .filter(socket => socket.readyState === 1)
-        .map(socket => (socket.deserializeAttachment() || {}).pid)
-        .filter(Boolean)
-    );
+    const on = new Set();
+    for (const w of this.ctx.getWebSockets()) { const a = w.deserializeAttachment(); if (a && a.pid && w.readyState === 1) on.add(a.pid); }
+    return on;
   }
-
   pub() {
-    const online = this.online();
-    for (const socket of this.ctx.getWebSockets()) {
-      const attachment = socket.deserializeAttachment();
-      if (!attachment?.pid || socket.readyState !== 1) continue;
-      try {
-        socket.send(JSON.stringify(G.view(this.s, attachment.pid, online)));
-      } catch {
-        // A socket may close between readyState and send; the next publish fixes the view.
-      }
+    const on = this.online();
+    for (const w of this.ctx.getWebSockets()) {
+      const a = w.deserializeAttachment();
+      if (a && a.pid && w.readyState === 1) try { w.send(JSON.stringify(G.view(this.s, a.pid, on))); } catch {}
     }
   }
+  fail(ws, m) { try { ws.send(JSON.stringify({ t: 'err', m })); } catch {} }
 
-  async fetch(request) {
-    if (!this.s) return new Response('Xona topilmadi', { status: 404 });
-    const pair = new WebSocketPair();
-    const client = pair[0];
-    const server = pair[1];
-    this.ctx.acceptWebSocket(server);
-    return new Response(null, { status: 101, webSocket: client });
+  // Botning navbati kelganini aniqlab, signal (alarm) qo'yadi. Hech kim ulanmagan bo'lsa botlar to'xtab turadi.
+  sched() {
+    const s = this.s; s.botAt = 0;
+    if (s.phase !== 'play' || !this.online().size) return;
+    const c = G.P(s, G.curId(s));
+    if (c && c.bot) s.botAt = Date.now() + 1100 + Math.floor(Math.random() * 800);
+  }
+  async arm() {
+    const t = [this.s.exp, this.s.botAt].filter(Boolean);
+    if (t.length) await this.ctx.storage.setAlarm(Math.min(...t));
   }
 
-  fail(socket, message) {
-    try {
-      socket.send(JSON.stringify({ t: 'err', m: message }));
-    } catch {}
+  // Holatni o'zgartiruvchi har qanday harakat shu yerdan o'tadi: xato bo'lsa hech narsa o'zgarmaydi.
+  async commit(fn) {
+    const s = this.s, prev = s.ev; s.ev = null;
+    const err = fn();
+    if (err) { s.ev = prev; return err; }
+    if (s.ev) s.evId++; else s.ev = [];          // yangi animatsiya hodisalari bo'lsagina evId oshadi
+    s.seq++; s.exp = Date.now() + DAY;
+    this.sched(); await this.save(); await this.arm(); this.pub();
+    return null;
   }
 
-  async webSocketMessage(socket, raw) {
-    let message;
-    try {
-      if (typeof raw !== 'string' || raw.length > 800) return;
-      message = JSON.parse(raw);
-    } catch {
-      return;
+  async fetch(req) {
+    if (!this.s) return new Response("yo'q", { status: 404 });
+    const [c, sv] = Object.values(new WebSocketPair()); this.ctx.acceptWebSocket(sv);
+    return new Response(null, { status: 101, webSocket: c });
+  }
+
+  async webSocketMessage(ws, raw) {
+    let m; try { if (typeof raw !== 'string' || raw.length > 600) return; m = JSON.parse(raw); } catch { return; }
+    const s = this.s; if (!s || !m || typeof m !== 'object') return;
+    const a = ws.deserializeAttachment(); let pid = a && a.pid, err = null;
+    const host = pid === s.host, idle = s.phase !== 'play';
+
+    if (m.t === 'hi') {
+      if (typeof m.tok !== 'string' || m.tok.length < 8) return ws.close(4003, 'bad');
+      const tok = m.tok.slice(0, 60);
+      let p = s.players.find(x => x.tok === tok);
+      if (!p) {
+        if (s.players.length >= G.MAX_PLAYERS) { this.fail(ws, "Xona to'la (10 kishi)."); return ws.close(4001, 'full'); }
+        let nm = String(m.name || '').trim().slice(0, 14) || 'Mehmon', k = 2; const base = nm;
+        while (s.players.some(x => x.name === nm)) nm = base + ' ' + k++;
+        // O'yin ketayotgan paytda kirganlar tomosha qiladi va keyingi raundda qo'shiladi.
+        p = { id: crypto.randomUUID().slice(0, 8), tok, name: nm, av: G.AV.includes(m.av) ? m.av : G.AV[0], hand: [], wins: 0, pts: 0, w: s.phase === 'play' };
+        s.players.push(p); if (!s.host) s.host = p.id;
+      }
+      for (const w of this.ctx.getWebSockets()) { const b = w.deserializeAttachment(); if (b && b.pid === p.id && w !== ws) try { w.close(4000, 'replaced'); } catch {} }
+      ws.serializeAttachment({ pid: p.id }); pid = p.id;
+      err = await this.commit(() => null);
+    } else if (!pid || !G.P(s, pid)) return;
+    else {
+      err = await this.commit(() => {
+        switch (m.t) {
+          case 'start': if (host && idle && s.players.length > 1) G.start(s); return null;
+          case 'rule':
+            if (host && idle) for (const k of ['stack', 'chal', 'match']) if (k in m) s.rules[k] = !!m[k];
+            return null;
+          case 'bot': if (host && idle) G.addBot(s); return null;
+          case 'kick': {
+            if (!host || !idle || typeof m.id !== 'string' || m.id === s.host) return null;
+            const i = s.players.findIndex(x => x.id === m.id); if (i < 0) return null;
+            s.players.splice(i, 1);
+            for (const w of this.ctx.getWebSockets()) { const b = w.deserializeAttachment(); if (b && b.pid === m.id) try { w.close(4002, 'kicked'); } catch {} }
+            return null;
+          }
+          case 'claim': if (s.host !== pid && !this.online().has(s.host)) s.host = pid; return null;
+          case 'play': return G.play(s, pid, m.c | 0, m.col, !!m.u);
+          case 'draw': return G.draw(s, pid);
+          case 'pass': return G.pass(s, pid);
+          case 'accept': return G.accept(s, pid);
+          case 'challenge': return G.challenge(s, pid);
+          case 'uno': return G.callUno(s, pid);
+          case 'catch': return G.catchUno(s, pid);
+          case 'skip': {
+            if (host && s.phase === 'play' && !G.P(s, G.curId(s)).bot && !this.online().has(G.curId(s))) G.skip(s);
+            return null;
+          }
+          case 'emo': s.ev = [{ k: 'emo', p: pid, e: Math.min(5, Math.max(0, m.e | 0)) }]; return null;
+          default: return null;
+        }
+      });
     }
-
-    const s = this.s;
-    if (!s || !message || typeof message.t !== 'string') return;
-    const attachment = socket.deserializeAttachment();
-    let pid = attachment?.pid || null;
-    let error = null;
-
-    if (message.t === 'hi') {
-      const token = typeof message.tok === 'string' ? message.tok.slice(0, 100) : '';
-      if (token.length < 20) {
-        this.fail(socket, 'Qayta kirish kaliti yaroqsiz. Sahifani yangilang.');
-        return socket.close(4001, 'invalid token');
-      }
-
-      let player = s.players.find(item => item.tok === token);
-      if (!player) {
-        if (s.phase === 'play') {
-          this.fail(socket, 'O‘yin boshlangan. Yangi o‘yinchi keyingi raundda kira oladi.');
-          return socket.close(4001, 'busy');
-        }
-        if (s.players.length >= 10) {
-          this.fail(socket, 'Xona to‘la (10 kishigacha).');
-          return socket.close(4001, 'full');
-        }
-
-        const cleanName = String(message.name || '')
-          .replace(/[\u0000-\u001f\u007f]/g, '')
-          .replace(/\s+/g, ' ')
-          .trim()
-          .slice(0, 14) || 'Mehmon';
-        let name = cleanName;
-        let suffix = 2;
-        while (s.players.some(item => item.name.toLocaleLowerCase() === name.toLocaleLowerCase())) {
-          name = `${cleanName.slice(0, 11)} ${suffix++}`;
-        }
-
-        player = {
-          id: crypto.randomUUID().slice(0, 8),
-          tok: token,
-          name,
-          av: G.AV.includes(message.av) ? message.av : G.AV[0],
-          hand: [],
-          uno: false,
-          wins: 0
-        };
-        s.players.push(player);
-        if (!s.host) s.host = player.id;
-      }
-
-      // A reconnect replaces the previous tab using the same room token.
-      for (const other of this.ctx.getWebSockets()) {
-        const otherAttachment = other.deserializeAttachment();
-        if (otherAttachment?.pid === player.id && other !== socket) {
-          try { other.close(4000, 'replaced'); } catch {}
-        }
-      }
-      socket.serializeAttachment({ pid: player.id });
-      pid = player.id;
-      // A room can recover its host after every participant has disconnected.
-      if (!this.online().has(s.host)) {
-        const replacement = s.players.find(item => this.online().has(item.id));
-        if (replacement) s.host = replacement.id;
-      }
-    } else if (!pid) {
-      return;
-    } else if (message.t === 'start') {
-      if (pid === s.host && this.online().size > 1 && s.phase !== 'play') G.start(s);
-    } else if (message.t === 'rule') {
-      if (pid === s.host && s.phase !== 'play') s.rules.stack = !!message.stack;
-    } else if (message.t === 'play') {
-      error = G.play(s, pid, Number(message.c), message.col);
-    } else if (message.t === 'draw') {
-      error = G.draw(s, pid);
-    } else if (message.t === 'pass') {
-      error = G.pass(s, pid);
-    } else if (message.t === 'uno') {
-      error = G.markUnoCall(s, pid);
-    } else if (message.t === 'catchUno') {
-      error = G.catchUno(s, pid);
-    } else if (message.t === 'challenge') {
-      error = G.challengeDrawFour(s, pid);
-    } else if (message.t === 'accept') {
-      error = G.acceptDrawFour(s, pid);
-    } else if (message.t === 'skip') {
-      if (pid === s.host && s.phase === 'play' && !this.online().has(G.curId(s))) G.skip(s);
-    } else if (message.t === 'emo') {
-      const emote = ((Number(message.e) | 0) % 6 + 6) % 6;
-      s.ev = [{ k: 'emo', p: pid, e: emote }];
-    } else {
-      return;
-    }
-
-    if (error) return this.fail(socket, error);
-    s.seq++;
-    await this.save();
-    this.pub();
+    if (err) this.fail(ws, err);
   }
 
-  async webSocketClose(socket) {
-    try { socket.close(); } catch {}
-
-    if (this.s) {
-      const online = this.online();
-      // If the host leaves, hand room controls to the first connected player.
-      if (this.s.host && !online.has(this.s.host)) {
-        const replacement = this.s.players.find(player => online.has(player.id));
-        if (replacement) {
-          this.s.host = replacement.id;
-          this.s.seq++;
-          await this.save();
-        }
-      }
-      this.pub();
-      if (!online.size) await this.ctx.storage.setAlarm(Date.now() + 43_200_000);
-    }
-  }
-
-  async webSocketError() {
-    this.pub();
-  }
+  async webSocketClose(ws) { try { ws.close(); } catch {} this.pub(); }
+  async webSocketError() { this.pub(); }
 
   async alarm() {
-    if (this.online().size) {
-      await this.ctx.storage.setAlarm(Date.now() + 43_200_000);
-    } else {
-      await this.ctx.storage.deleteAll();
-      this.s = null;
+    const s = this.s; if (!s) return;
+    const now = Date.now();
+    if (s.botAt && now >= s.botAt) {
+      s.botAt = 0;
+      const c = s.phase === 'play' && this.online().size ? G.P(s, G.curId(s)) : null;
+      if (c && c.bot) { await this.commit(() => G.botAct(s, c.id) ? null : 'bot'); return; }
     }
+    if (now >= s.exp) {
+      if (this.online().size) s.exp = now + DAY / 2;
+      else { await this.ctx.storage.deleteAll(); this.s = null; return; }
+    }
+    await this.save(); await this.arm();
   }
 }

@@ -1,166 +1,181 @@
+// Qoidalar testi: `npm test` (Node 20+). Server kodini o'zgartirgandan keyin ishga tushiring.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as G from '../src/game.js';
 
-function state({ stack = false, hands, top = 0, color = 'r', deck = Array.from({ length: 40 }, (_, i) => 60 + i) } = {}) {
-  const s = G.create('TEST');
-  s.rules.stack = stack;
-  s.players = hands.map(([id, hand]) => ({
-    id,
-    tok: id,
-    name: id.toUpperCase(),
-    av: G.AV[0],
-    hand: [...hand],
-    uno: false,
-    wins: 0
-  }));
-  s.host = s.players[0].id;
-  s.phase = 'play';
-  s.g = {
-    deck: [...deck], disc: [top], color, turn: 0, dir: 1,
-    pend: 0, pk: null, drew: null, unoCall: null, unoMissed: null, challenge: null, pendingWinner: null,
-    order: s.players.map(p => p.id)
-  };
-  return s;
-}
+const mk = (n, rules = {}) => {
+  const s = G.create('TEST'); Object.assign(s.rules, rules);
+  for (let i = 0; i < n; i++) s.players.push({ id: 'p' + i, tok: 't' + i, name: 'P' + i, av: '🦊', hand: [], wins: 0, pts: 0 });
+  s.host = 'p0'; G.start(s); return s;
+};
+const total = s => s.g.deck.length + s.g.disc.length + s.players.reduce((a, p) => a + p.hand.length, 0);
+// id yasash: rang (r,y,g,b), qiymat
+const R = { r: 0, y: 25, g: 50, b: 75 };
+const num = (c, v) => R[c] + (v === 0 ? 0 : 2 * v - 1);
+const SK = c => R[c] + 19, RV = c => R[c] + 21, D2 = c => R[c] + 23, W = 100, W4 = 104;
+// Aniq vaziyat: turn = p0, tepada top, p0 qo'lida hand
+const setup = (s, { top, color, hand, other }) => {
+  const g = s.g; g.turn = g.order.indexOf('p0'); g.dir = 1; g.disc = [top]; g.color = color ?? G.info(top).c;
+  g.pend = 0; g.pk = null; g.drew = null; g.uno = null; g.chal = null;
+  s.players[0].hand = hand; if (other) s.players[1].hand = other;
+};
 
-test('standard deck contains 108 cards with four colours and eight wild cards', () => {
-  assert.equal(Array.from({ length: 108 }, (_, i) => G.info(i)).length, 108);
-  assert.deepEqual(G.info(0), { c: 'r', v: '0' });
-  assert.deepEqual(G.info(23), { c: 'r', v: 'd' });
-  assert.deepEqual(G.info(100), { c: 'w', v: 'w' });
-  assert.deepEqual(G.info(107), { c: 'w', v: 'f' });
-  assert.equal(G.info(108), null);
+test('kartalar: 108 ta, to\'g\'ri taqsimot', () => {
+  const cnt = {}; for (let i = 0; i < 108; i++) { const c = G.info(i), k = c.c + c.v; cnt[k] = (cnt[k] || 0) + 1; }
+  for (const c of 'rygb') { assert.equal(cnt[c + '0'], 1); for (let v = 1; v <= 9; v++) assert.equal(cnt[c + v], 2); for (const v of 'srd') assert.equal(cnt[c + v], 2); }
+  assert.equal(cnt.ww, 4); assert.equal(cnt.wf, 4);
 });
 
-test('new round deals seven cards to each player and opens on a number card', () => {
-  const s = G.create('ABCD');
-  s.players = ['a', 'b', 'c'].map((id, i) => ({ id, tok: id, name: id, av: G.AV[i], hand: [], uno: false, wins: 0 }));
-  assert.equal(G.start(s), true);
-  assert.equal(s.phase, 'play');
-  assert.deepEqual(s.players.map(p => p.hand.length), [7, 7, 7]);
-  assert.match(G.info(s.g.disc[0]).v, /^[0-9]$/);
-  assert.equal(s.g.deck.length, 86);
+test('boshlash: har kimga 7 ta karta, birinchi karta rang tanlash emas', () => {
+  for (let n = 2; n <= 10; n++) for (let i = 0; i < 30; i++) {
+    const s = mk(n); assert.equal(total(s), 108);
+    assert.notEqual(G.info(s.g.disc[0]).c, 'w');
+    const base = s.players.map(p => p.hand.length);
+    assert.ok(base.every(x => x === 7 || x === 9), 'faqat +2 bilan boshlanganda 9 bo\'lishi mumkin');
+  }
 });
 
-test('UNO call is required and opponents can catch a missed call before their move', () => {
-  const s = state({ hands: [['a', [1, 2]], ['b', [25]]] });
-  assert.equal(G.play(s, 'a', 1), null);
-  assert.equal(s.players[0].hand.length, 1, 'the player keeps one card until caught');
-  assert.equal(s.g.unoMissed, 'a');
-  assert.equal(G.catchUno(s, 'b'), null);
-  assert.equal(s.players[0].hand.length, 3, 'a successful catch adds two cards');
-  assert.equal(s.g.unoMissed, null);
-
-  const uncaught = state({ hands: [['a', [1, 2]], ['b', [26, 27, 28]]] });
-  assert.equal(G.play(uncaught, 'a', 1), null);
-  assert.equal(G.play(uncaught, 'b', 26), null);
-  assert.equal(uncaught.g.unoMissed, null, 'the catch window closes when the next player moves');
-
-  const called = state({ hands: [['a', [1, 2]], ['b', [25]]] });
-  assert.equal(G.markUnoCall(called, 'a'), null);
-  assert.equal(G.play(called, 'a', 1), null);
-  assert.equal(called.players[0].hand.length, 1);
-  assert.equal(called.players[0].uno, true);
-  assert.equal(called.g.unoMissed, null);
+test('tashlash: rangi yoki belgisi mos kelishi kerak', () => {
+  const s = mk(3); setup(s, { top: num('r', 5), hand: [num('r', 1), num('b', 5), num('b', 3), W] });
+  assert.deepEqual(G.playable(s, 'p0').sort(), [num('r', 1), num('b', 5), W].sort());
+  assert.match(G.play(s, 'p0', num('b', 3), null, false), /tashlab bo'lmaydi/);
+  assert.equal(G.play(s, 'p0', num('b', 5), null, false), null);
+  assert.equal(s.g.color, 'b'); assert.equal(s.g.turn, 1);
 });
 
-test('a +2 makes the next player draw two and lose the turn in classic mode', () => {
-  const s = state({ hands: [['a', [23, 5]], ['b', [25, 26]]] });
-  assert.equal(G.play(s, 'a', 23), null);
-  assert.equal(s.players[1].hand.length, 4);
-  assert.equal(G.curId(s), 'a', 'two-player +2 skips the next player');
+test('rang tanlash: rang berilmasa xato', () => {
+  const s = mk(3); setup(s, { top: num('r', 5), hand: [W, num('r', 1), num('r', 2)] });
+  assert.match(G.play(s, 'p0', W, null, false), /Rangni tanlang/);
+  assert.equal(G.play(s, 'p0', W, 'g', false), null); assert.equal(s.g.color, 'g');
 });
 
-test('two-player Reverse changes direction and gives the same player another turn', () => {
-  const s = state({ hands: [['a', [21, 5]], ['b', [25, 26]]] });
-  assert.equal(G.play(s, 'a', 21), null);
-  assert.equal(s.g.dir, -1);
-  assert.equal(G.curId(s), 'a');
+test('skip: keyingi o\'yinchi o\'tkazib yuboriladi; 2 kishida o\'zi yana yuradi', () => {
+  let s = mk(4); setup(s, { top: num('r', 5), hand: [SK('r'), num('r', 1), num('r', 2)] });
+  G.play(s, 'p0', SK('r'), null, false); assert.equal(s.g.turn, 2);
+  s = mk(2); setup(s, { top: num('r', 5), hand: [SK('r'), num('r', 1), num('r', 2)] });
+  G.play(s, 'p0', SK('r'), null, false); assert.equal(s.g.turn, 0);
 });
 
-test('a successful +4 challenge makes the offender draw four and keeps challenger turn', () => {
-  const s = state({ hands: [['a', [104, 9]], ['b', [25, 26]]] });
-  assert.equal(G.markUnoCall(s, 'a'), null);
-  assert.equal(G.play(s, 'a', 104, 'b'), null);
-  assert.equal(s.g.challenge.legal, false, 'red card remained in offender hand');
-  assert.equal(G.curId(s), 'b');
-  assert.equal(G.challengeDrawFour(s, 'b'), null);
-  assert.equal(s.players[0].hand.length, 5);
-  assert.equal(G.curId(s), 'b');
-  assert.equal(s.g.challenge, null);
+test('reverse: yo\'nalish almashadi; 2 kishida skip kabi', () => {
+  let s = mk(4); setup(s, { top: num('r', 5), hand: [RV('r'), num('r', 1), num('r', 2)] });
+  G.play(s, 'p0', RV('r'), null, false); assert.equal(s.g.dir, -1); assert.equal(s.g.turn, 3);
+  s = mk(2); setup(s, { top: num('r', 5), hand: [RV('r'), num('r', 1), num('r', 2)] });
+  G.play(s, 'p0', RV('r'), null, false); assert.equal(s.g.turn, 0);
 });
 
-test('an unsuccessful +4 challenge makes the challenger draw six and lose the turn', () => {
-  const s = state({ hands: [['a', [104, 25]], ['b', [26, 27]]] });
-  assert.equal(G.markUnoCall(s, 'a'), null);
-  assert.equal(G.play(s, 'a', 104, 'g'), null);
-  assert.equal(s.g.challenge.legal, true);
-  assert.equal(G.challengeDrawFour(s, 'b'), null);
-  assert.equal(s.players[1].hand.length, 8);
-  assert.equal(G.curId(s), 'a');
+test('+2 (ustiga qo\'yishsiz): keyingisi 2 ta oladi va navbatdan o\'tadi', () => {
+  const s = mk(3); setup(s, { top: num('r', 5), hand: [D2('r'), num('r', 1), num('r', 2)], other: [num('y', 1)] });
+  G.play(s, 'p0', D2('r'), null, false);
+  assert.equal(s.players[1].hand.length, 3); assert.equal(s.g.turn, 2);
 });
 
-test('accepting +4 draws four and passes the turn', () => {
-  const s = state({ hands: [['a', [104, 25]], ['b', [26, 27]]] });
-  assert.equal(G.markUnoCall(s, 'a'), null);
-  assert.equal(G.play(s, 'a', 104, 'y'), null);
-  assert.equal(G.acceptDrawFour(s, 'b'), null);
-  assert.equal(s.players[1].hand.length, 6);
-  assert.equal(G.curId(s), 'a');
+test('+2 ustiga +2: yoqilganda yig\'iladi, o\'chiq bo\'lsa ishlamaydi', () => {
+  const s = mk(3, { stack: true }); setup(s, { top: num('r', 5), hand: [D2('r'), num('r', 1), num('r', 2)], other: [D2('y'), num('g', 1), num('g', 2)] });
+  G.play(s, 'p0', D2('r'), null, false); assert.equal(s.g.pend, 2);
+  assert.deepEqual(G.playable(s, 'p1'), [D2('y')]);
+  assert.match(G.play(s, 'p1', num('g', 1), null, false), /tashlab bo'lmaydi/);
+  G.play(s, 'p1', D2('y'), null, false); assert.equal(s.g.pend, 4);
+  const before = s.players[2].hand.length; G.draw(s, 'p2');
+  assert.equal(s.players[2].hand.length, before + 4); assert.equal(s.g.pend, 0); assert.equal(s.g.turn, 0);
 });
 
-
-test('a final +4 can still be accepted before the round is awarded', () => {
-  const s = state({ hands: [['a', [104]], ['b', [25, 26]]] });
-  assert.equal(G.play(s, 'a', 104, 'g'), null);
-  assert.equal(s.phase, 'play', 'the round stays open during the +4 response');
-  assert.equal(s.g.pendingWinner, 'a');
-  assert.equal(G.curId(s), 'b');
-  assert.equal(G.acceptDrawFour(s, 'b'), null);
-  assert.equal(s.players[1].hand.length, 6);
-  assert.equal(s.phase, 'over');
-  assert.equal(s.winner, 'a');
-  assert.equal(s.players[0].wins, 1);
+test('+4: aldagan bo\'lsa e\'tiroz muvaffaqiyatli (u 4 ta oladi, e\'tirozchi yuradi)', () => {
+  const s = mk(3, { chal: true }); setup(s, { top: num('r', 5), color: 'r', hand: [W4, num('r', 1), num('b', 2)], other: [num('y', 1), num('y', 2)] });
+  assert.equal(G.play(s, 'p0', W4, 'b', false), null);
+  assert.ok(s.g.chal.bad); assert.equal(s.g.turn, 1);
+  assert.match(G.play(s, 'p1', num('y', 1), null, false), /javob bering/);
+  const n0 = s.players[0].hand.length;
+  assert.equal(G.challenge(s, 'p1'), null);
+  assert.equal(s.players[0].hand.length, n0 + 4); assert.equal(s.players[1].hand.length, 2);
+  assert.equal(s.g.turn, 1); assert.equal(s.g.chal, null);
 });
 
-test('an unsuccessful challenge to a final +4 gives the challenger six and awards the round', () => {
-  const s = state({ hands: [['a', [104]], ['b', [25, 26]]] });
-  assert.equal(G.play(s, 'a', 104, 'g'), null);
-  assert.equal(G.challengeDrawFour(s, 'b'), null);
-  assert.equal(s.players[1].hand.length, 8);
-  assert.equal(s.phase, 'over');
-  assert.equal(s.winner, 'a');
-  assert.equal(s.players[0].wins, 1);
+test('+4: halol bo\'lsa e\'tirozchi 6 ta oladi va navbatdan o\'tadi', () => {
+  const s = mk(3, { chal: true }); setup(s, { top: num('r', 5), color: 'r', hand: [W4, num('b', 1), num('b', 2)], other: [num('y', 1), num('y', 2)] });
+  G.play(s, 'p0', W4, 'g', false); assert.equal(s.g.chal.bad, false);
+  G.challenge(s, 'p1'); assert.equal(s.players[1].hand.length, 8); assert.equal(s.g.turn, 2);
 });
 
-test('stacking is off by default and when enabled only the same draw type stacks', () => {
-  const classic = G.create('A');
-  assert.equal(classic.rules.stack, false);
-
-  const s = state({ stack: true, hands: [['a', [23, 5]], ['b', [48, 107, 25]]] });
-  assert.equal(G.play(s, 'a', 23), null);
-  assert.equal(s.g.pend, 2);
-  assert.equal(G.canPlay(s, 'b', 48), true, 'matching +2 can stack');
-  assert.equal(G.canPlay(s, 'b', 107), false, '+4 cannot stack on +2');
-  assert.equal(G.canPlay(s, 'b', 25), false, 'non-draw card cannot evade pending penalty');
+test('+4: qabul qilinsa 4 ta olinadi, navbat o\'tadi', () => {
+  const s = mk(3, { chal: true }); setup(s, { top: num('r', 5), color: 'r', hand: [W4, num('b', 1), num('b', 2)], other: [num('y', 1)] });
+  G.play(s, 'p0', W4, 'g', false); G.accept(s, 'p1');
+  assert.equal(s.players[1].hand.length, 5); assert.equal(s.g.turn, 2);
 });
 
-
-test('the +4 challenge result is hidden from every client view', () => {
-  const s = state({ hands: [['a', [104, 9]], ['b', [25, 26]]] });
-  assert.equal(G.markUnoCall(s, 'a'), null);
-  assert.equal(G.play(s, 'a', 104, 'b'), null);
-  const view = G.view(s, 'b', new Set(['a', 'b']));
-  assert.deepEqual(view.g.challenge, { offender: 'a', target: 'b', color: 'r' });
-  assert.equal(Object.hasOwn(view.g.challenge, 'legal'), false);
+test('UNO: demasa ushlanadi (+2), aytsa xavfsiz, keyingi yurish oynani yopadi', () => {
+  let s = mk(3); setup(s, { top: num('r', 5), hand: [num('r', 1), num('r', 2)], other: [num('y', 1), num('y', 2), num('y', 3)] });
+  G.play(s, 'p0', num('r', 1), null, false); assert.equal(s.g.uno.p, 'p0');
+  assert.equal(G.catchUno(s, 'p0'), 'Kech qoldingiz');
+  assert.equal(G.catchUno(s, 'p2'), null); assert.equal(s.players[0].hand.length, 3);
+  s = mk(3); setup(s, { top: num('r', 5), hand: [num('r', 1), num('r', 2)], other: [num('r', 3), num('y', 2), num('y', 3)] });
+  G.play(s, 'p0', num('r', 1), null, true); assert.equal(s.g.uno, null);
+  s = mk(3); setup(s, { top: num('r', 5), hand: [num('r', 1), num('r', 2)], other: [num('r', 3), num('y', 2), num('y', 3)] });
+  G.play(s, 'p0', num('r', 1), null, false); assert.equal(G.callUno(s, 'p0'), null);
+  s = mk(3); setup(s, { top: num('r', 5), hand: [num('r', 1), num('r', 2)], other: [num('r', 3), num('y', 2), num('y', 3)] });
+  G.play(s, 'p0', num('r', 1), null, false); G.play(s, 'p1', num('r', 3), null, false);
+  assert.equal(s.g.uno, null); assert.equal(G.catchUno(s, 'p2'), 'Kech qoldingiz');
 });
 
+test('tortish: mos kelsa tashlash yoki qoldirish mumkin, mos kelmasa navbat o\'tadi', () => {
+  const s = mk(3); setup(s, { top: num('r', 5), hand: [num('b', 1)] });
+  s.g.deck.push(num('r', 9)); G.draw(s, 'p0');
+  assert.equal(s.g.drew, num('r', 9)); assert.equal(s.g.turn, 0);
+  assert.deepEqual(G.playable(s, 'p0'), [num('r', 9)]);
+  assert.equal(G.pass(s, 'p0'), null); assert.equal(s.g.turn, 1);
+  setup(s, { top: num('r', 5), hand: [num('b', 1)] }); s.g.deck.push(num('g', 9)); G.draw(s, 'p0');
+  assert.equal(s.g.drew, null); assert.equal(s.g.turn, 1);
+});
 
-test('finishing a hand records a round win', () => {
-  const s = state({ hands: [['a', [1]], ['b', [25, 26]]] });
-  assert.equal(G.play(s, 'a', 1), null);
-  assert.equal(s.phase, 'over');
-  assert.equal(s.winner, 'a');
-  assert.equal(s.players[0].wins, 1);
+test('g\'alaba va ochko: boshqalarning kartalari yig\'iladi', () => {
+  const s = mk(3); setup(s, { top: num('r', 5), hand: [num('r', 1)], other: [num('y', 7), D2('y'), W4] });
+  s.players[2].hand = [W, SK('g')];
+  G.play(s, 'p0', num('r', 1), null, true);
+  assert.equal(s.phase, 'over'); assert.equal(s.winner, 'p0');
+  assert.equal(s.gain, 7 + 20 + 50 + 50 + 20); assert.equal(s.players[0].pts, s.gain);
+});
+
+test('+4 bilan g\'alaba: keyingi o\'yinchi 4 ta oladi va ochkoga kiradi', () => {
+  const s = mk(3, { chal: true }); setup(s, { top: num('r', 5), hand: [W4], other: [num('y', 7)] });
+  s.players[2].hand = [num('y', 1)];
+  G.play(s, 'p0', W4, 'r', true); assert.equal(s.phase, 'over'); assert.equal(s.players[1].hand.length, 5);
+});
+
+test('500 ochkoga yetgan — match g\'olibi; keyingi boshlashda hisob nollanadi', () => {
+  const s = mk(2); setup(s, { top: num('r', 5), hand: [num('r', 1)], other: [W4, W4, W4, W4, W4, W4, W4, W4, W4, W4] });
+  s.players[0].pts = 120; G.play(s, 'p0', num('r', 1), null, true);
+  assert.equal(s.matchWinner, 'p0'); G.start(s); assert.equal(s.matchWinner, null); assert.equal(s.players[0].pts, 0);
+});
+
+test('kartalar tugasa, tashlanganlar aralashadi', () => {
+  const s = mk(2); setup(s, { top: num('r', 5), hand: [num('b', 1)] });
+  s.g.disc = [1, 2, 3, num('r', 5)]; s.g.deck = []; const t = total(s);
+  G.draw(s, 'p0'); assert.equal(total(s), t); assert.equal(s.g.disc.length, 1);
+});
+
+test('xato harakatlar holatni buzmaydi', () => {
+  const s = mk(3); setup(s, { top: num('r', 5), hand: [num('r', 1), num('r', 2)] });
+  const snap = JSON.stringify(s);
+  for (const f of [() => G.play(s, 'p1', num('y', 1), null, false), () => G.draw(s, 'p1'), () => G.pass(s, 'p0'), () => G.accept(s, 'p0'), () => G.challenge(s, 'p0'), () => G.catchUno(s, 'p1'), () => G.callUno(s, 'p0'), () => G.play(s, 'p0', 999, null, false)])
+    assert.equal(typeof f(), 'string');
+  assert.equal(JSON.stringify(s), snap);
+});
+
+test('fuzz: botlar bilan 600 ta to\'liq o\'yin (hamma qoida kombinatsiyalari)', () => {
+  let games = 0, steps = 0;
+  for (let it = 0; it < 600; it++) {
+    const n = 2 + (it % 9), rules = { stack: !!(it & 1), chal: !!(it & 2), match: true };
+    const s = G.create('FUZZ'); Object.assign(s.rules, rules);
+    for (let i = 0; i < n; i++) s.players.push({ id: 'p' + i, tok: 't' + i, name: 'P' + i, av: '🦊', hand: [], wins: 0, pts: 0, bot: true });
+    G.start(s);
+    for (let k = 0; k < 4000 && s.phase === 'play'; k++) {
+      const cur = G.curId(s); assert.ok(G.P(s, cur));
+      assert.ok(G.botAct(s, cur), 'bot harakat qilishi kerak'); steps++;
+      assert.equal(total(s), 108, 'kartalar yo\'qolmasligi kerak');
+      assert.ok(s.g.turn >= 0 && s.g.turn < n); assert.ok(s.g.pend >= 0);
+      if (!s.rules.stack) assert.equal(s.g.pend, 0);
+    }
+    assert.equal(s.phase, 'over', 'o\'yin tugashi kerak'); games++;
+    assert.ok(s.players.some(p => p.hand.length === 0));
+  }
+  console.log(`  ${games} o'yin, ${steps} harakat`);
 });

@@ -1,65 +1,67 @@
-# Davra — do‘stlar bilan onlayn UNO
+# Davra — do'stlar bilan onlayn UNO
 
-Davra — telefon va kompyuterda ishlaydigan, 2–10 kishi bilan o‘ynaladigan onlayn UNO uslubidagi karta o‘yini. Xona ochasiz, kod yoki havolani do‘stlaringizga yuborasiz va birga o‘ynaysiz. Ro‘yxatdan o‘tish talab qilinmaydi.
+Do'stlaringiz bilan telefon yoki kompyuterdan birga o'ynaydigan karta o'yini. Qoidalari rasmiy UNO'ga mos.
+Ro'yxatdan o'tish yo'q: xona ochasiz, havolani yuborasiz, o'ynaysiz. **Butunlay bepul** joylashtiriladi.
 
-## Nimalar yaxshilandi
+## Nimalar kerak
+- GitHub akkaunti (bepul): github.com
+- Cloudflare akkaunti (bepul): dash.cloudflare.com
 
-- **Yangi premium stol ko‘rinishi:** yumshoq yorug‘lik, chuqur ranglar, kartalarning aniqroq ko‘rinishi, stol va o‘yinchi effektlari.
-- **Moslashuvchan qo‘l kartalari:** kichik telefon ekranlarida ham ko‘p karta ekrandan chiqib ketmasligi uchun joylashuv qayta hisoblanadi.
-- **Server tekshiradigan qoidalar:** navbat, karta mosligi, UNO jarimasi va +4 e’tirozi mijoz tomonidagi xabarga ishonmasdan serverda tekshiriladi.
-- **UNO chaqiruvi:** qo‘lda 2 ta karta qolganda UNO tugmasini bosib, so‘ng kartani tashlash kerak. Unutilsa, keyingi o‘yinchi yurishni boshlashidan oldin raqiblar uni ushlab qolib, +2 jarima oldirishi mumkin.
-- **+4 e’tirozi:** keyingi o‘yinchi +4 ni qabul qilishi yoki e’tiroz bildirishi mumkin. E’tiroz to‘g‘ri bo‘lsa, +4 tashlagan o‘yinchi 4 ta; noto‘g‘ri bo‘lsa, e’tiroz bildirgan o‘yinchi 6 ta karta oladi. Oxirgi karta +4 bo‘lsa ham raund bu javob hal bo‘lmaguncha yakunlanmaydi.
-- **Klassik qoida standart:** +2/+4 ustma-ust qo‘yish odatda o‘chiq. Xona egasi xohlasa, lobbida uy qoidasini yoqishi mumkin; bunda faqat bir xil turdagi tortish kartalari ustma-ust qo‘yiladi.
-- **Barqarorroq xona boshqaruvi:** qayta ulanish, eski xona holatini yangilash va xona egasi chiqib ketsa boshqaruvni boshqa onlayn o‘yinchiga berish.
-- **Sinovlar:** o‘yin qoidalarining muhim holatlari uchun avtomatik testlar qo‘shildi.
+Dastur yozish yoki biror narsani o'rnatish shart emas.
 
-## Ishga tushirish
+## Internetga chiqarish (taxminan 10 daqiqa)
+1. Bu zip faylni oching (Extract / Papkaga chiqarish). Ichida `src`, `public`, `wrangler.jsonc` va boshqa fayllar bo'ladi.
+2. GitHub'da **New repository** bosing, nomi `davra`, **Create repository**.
+3. Ochilgan sahifada **uploading an existing file** havolasini bosing. Zipdan chiqqan **hamma narsani** (`src`, `public` va `test` papkalari bilan) oynaga sudrab tashlang, pastda **Commit changes** bosing.
+4. Cloudflare'ga kiring: **Workers & Pages** > **Create** > **Import a repository** (Git). GitHub'ni ulang, `davra` repozitoriyasini tanlang va davom eting. Hech narsani o'zgartirmang, **Deploy** bosing.
+5. 1–2 daqiqadan keyin sizga `davra....workers.dev` ko'rinishidagi manzil beriladi. Mana shu sizning saytingiz.
+6. Sinab ko'rish: saytda **Botlar bilan o'ynash** tugmasini bosing, bitta o'zingiz o'ynashingiz mumkin. Do'stlar bilan o'ynash uchun **Xona ochish** va **Ulashish** dan foydalaning.
 
-### Kerak bo‘ladi
-- GitHub akkaunti
-- Cloudflare akkaunti
-- Node.js (faqat kompyuterda mahalliy sinash uchun)
+> Eski versiyadan yangilayotgan bo'lsangiz: fayllarni almashtiring, Cloudflare o'zi yangilaydi. Eski xonalar yangi qoidalarga mos kelmaydi, yangi xona oching.
 
-### Cloudflare'ga joylash
-1. ZIP faylni oching.
-2. GitHub'da yangi `davra` repozitoriyasini yarating va ZIP ichidagi fayllarni (`src`, `public`, `test`, `wrangler.jsonc`, `package.json` va boshqalar) yuklang.
-3. Cloudflare Dashboard → **Workers & Pages** → **Create** → **Import a repository** orqali GitHub repozitoriyasini ulang.
-4. Build bosqichida maxsus build command kerak emas. `wrangler.jsonc` sozlamalari bilan deploy qiling.
-5. Cloudflare sizga `workers.dev` manzilini beradi. Uni ochib, ikki xil brauzer/telefon orqali sinab ko‘ring.
+## O'ynash
+1. Ismingizni yozing, rasmingizni tanlang, **Xona ochish** bosing.
+2. **Ulashish** tugmasi bilan havolani do'stlarga yuboring (Telegram'da ham bo'ladi). 2 dan 10 kishigacha. Yetmasa, **+ Bot qo'shish** bosing.
+3. Xona egasi (👑) **Boshlash** ni bosadi.
+4. Kartani bosing, u stolga uchib boradi. Mos kelmasa, **Tortish** bosing.
+5. Bitta oynada ikkita o'yinchini sinash uchun ikkinchi oynani ham ochish mumkin: har bir oyna alohida o'yinchi hisoblanadi.
 
-CLI orqali joylash uchun loyiha papkasida `npm install`, `npx wrangler login` va `npm run deploy` buyruqlarini bajaring. Git integratsiyasida deploy buyrug‘i sifatida `npm run deploy` ni belgilang.
+## Qoidalar (rasmiy UNO)
+- Har kimga 7 ta karta. Tashlanadigan karta rangi yoki raqami (belgisi) stoldagi karta bilan bir xil bo'lishi kerak. Rang tanlash kartasi doim tashlanadi.
+- ⊘ — keyingi o'yinchi o'tkazib yuboriladi. ⇄ — yo'nalish almashadi (ikki kishida ⊘ kabi ishlaydi). +2 — keyingi o'yinchi 2 karta oladi va navbatdan o'tadi.
+- **+4.** Keyingi o'yinchi 4 karta oladi. Uni faqat joriy rangdagi kartangiz bo'lmaganda tashlash to'g'ri. Ishonmagan o'yinchi **E'tiroz bildirish** mumkin: aldagan bo'lsa u 4 ta oladi, halol bo'lsa e'tiroz bildirgan 6 ta oladi.
+- Tashlay oladigan kartangiz bo'lmasa **Tortish** bosing. Tortilgan karta mos kelsa, uni tashlashingiz yoki **Qoldirish** mumkin.
+- **UNO!** — 2 ta karta qolganda UNO tugmasini bosib, keyin kartani tashlang. Unutsangiz, keyingi o'yinchi yurishidan oldin kimdir **Ushla!** bossa, 2 ta karta olasiz. Kech bo'lmasa, o'zingiz ham UNO deb qutulishingiz mumkin.
+- **Ochko.** Kartalarini birinchi tugatgan raundni yutadi va boshqalarning qo'lidagi kartalar ochkosini oladi: raqam — o'zi, ⊘ ⇄ +2 — 20, rang tanlash va +4 — 50. Birinchi bo'lib 500 ochkoga yetgan o'yinni yutadi.
 
-### Mahalliy sinash
+Xona ochilganda (yoki xona egasi kutish oynasida) sozlash mumkin:
+- **500 ochkogacha o'ynash** — o'chirilsa, ochkolar shunchaki hisoblanadi.
+- **+4 ga e'tiroz** — rasmiy qoida, yoqilgan.
+- **+2 / +4 ustiga qo'yish** — rasmiy qoidada yo'q, ko'pchilik o'ynaydigan variant. Yoqilsa, e'tiroz o'chadi.
 
-```bash
+## Tez-tez uchraydigan savollar
+- **"Bunday xona topilmadi"** — kod xato yozilgan yoki xona uzoq vaqt bo'sh turib o'chib ketgan.
+- **O'yin ketayotganda kirsam-chi?** — tomoshabin bo'lasiz va keyingi raundda o'yinga qo'shilasiz.
+- **Kimdir internetdan uzilib qoldi** — xona egasida "O'tkazib yuborish" tugmasi chiqadi. Xona egasining o'zi uzilsa, boshqa o'yinchi "Xona egasi bo'lish" ni bosadi.
+- **Sahifa yangilansa** — o'yinchi o'z o'rniga avtomatik qaytadi.
+- **Ovoz** — tepadagi dinamik tugmasi bilan o'chiriladi. Rang ko'rolmaydigan o'yinchilar uchun kartalarda shakl belgisi bor (brauzer konsolida `localStorage.cb=1` yozilsa yoqiladi).
+- **Nimadir o'zgartirmoqchiman** — GitHub'da faylni yangisiga almashtiring, Cloudflare saytni o'zi yangilaydi.
+- **Bepul limit** — kuniga 100 000 so'rov; do'stlar o'yini uchun juda yetarli.
+
+## Kompyuterda sinash (ixtiyoriy)
+```
 npm install
-npm test
-npm run dev
+npm test        # qoidalar testi: 600 ta to'liq o'yin va aniq vaziyatlar
+npm run dev     # http://localhost:8787
 ```
 
-`npm test` 13 ta qoidalar testini ishga tushiradi. `npm run dev` Cloudflare Wrangler orqali mahalliy serverni ko‘taradi.
-
-## O‘ynash
-
-1. Ismingiz va avataringizni tanlang, **Xona ochish** tugmasini bosing.
-2. Xona kodini yoki havolasini 1–9 nafar do‘stingizga yuboring.
-3. Kamida ikki o‘yinchi onlayn bo‘lgach, xona egasi **Boshlash** tugmasini bosadi.
-4. Rang yoki belgi mos keladigan kartani tashlang. Mos karta bo‘lmasa, **Karta olish** tugmasini bosing. Tortilgan karta mos kelsa, uni tashlash yoki navbatni qoldirish mumkin.
-5. Qo‘lda 2 ta karta qolganida **UNO!** tugmasini bosing, keyin kartani tashlang.
-6. +4 sizga tashlansa, uni qabul qilishingiz yoki **+4 ga e’tiroz** bildirishingiz mumkin.
-
-## Qoidalar haqida
-
-Davra standart 108 kartali UNO kolodasidan foydalanadi: har bir rangda 0–9 raqamlari va maxsus kartalar, qo‘shimcha 4 ta Wild hamda 4 ta Wild Draw Four. Har bir o‘yinchi 7 ta kartadan boshlaydi. Skip navbatni o‘tkazadi, Reverse yo‘nalishni o‘zgartiradi, +2 keyingi o‘yinchiga ikki karta oldiradi. Ikki o‘yinchili holatda Reverse ham raqib navbatini o‘tkazadi.
-
-Boshlang‘ich ochiq karta raqamli karta qilib tanlanadi. Bu boshlanishdagi maxsus karta bo‘yicha turli talqinlarni chetlab o‘tadigan soddalashtirilgan tanlovdir; qolgan asosiy raund qoidalari serverda tekshiriladi.
-
-UNO chaqiruvi ilovada karta tashlashdan oldin bosiladi. Chaqirilmagan UNO keyingi faol yurish boshlanguncha ushlab qolinishi mumkin. +4 e’tirozi standart qoida bo‘yicha ishlaydi. +2/+4 ustma-ust qo‘yish esa rasmiy klassik qoida emas, alohida uy qoidasi sifatida taklif qilinadi.
-
 ## Fayllar
-
-- `public/index.html` — interfeys, animatsiyalar va brauzer mantiqi
-- `src/game.js` — server tomondagi UNO qoidalari
-- `src/worker.js` — Cloudflare Worker va Durable Object xonalari
-- `test/game.test.js` — o‘yin qoidalari uchun avtomatik testlar
-- `wrangler.jsonc` — Cloudflare joylash sozlamasi
+- `public/index.html` — sahifa tuzilmasi
+- `public/style.css` — ko'rinish, stol, kartalar, effektlar
+- `public/cards.js` — kartalar (SVG)
+- `public/app.js` — o'yin ekrani, animatsiyalar, ovoz
+- `public/fonts/` — shriftlar (internetga bog'liq emas)
+- `src/game.js` — o'yin qoidalari va botlar (serverda ishlaydi, aldab bo'lmaydi)
+- `src/worker.js` — xonalar va onlayn aloqa
+- `test/game.test.js` — qoidalar testi
+- `wrangler.jsonc` — Cloudflare sozlamasi (tegmang)

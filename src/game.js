@@ -1,417 +1,232 @@
-// Davra — server-authoritative UNO-style game rules.
-// Card IDs: 0-99 are four 25-card colour suits; 100-107 are wild cards.
-const COLORS = 'rygb';
+// Davra — UNO qoidalari. Hammasi server tomonda ishlaydi, shuning uchun aldab bo'lmaydi.
+//
+// Kartalar: 0..99 rangli (har rangga 25 ta), 100..103 rang tanlash, 104..107 +4.
+// Rasmiy qoidalar: 7 ta karta, +4 ga e'tiroz, UNO deyish va "ushlash", ochko hisobi (500 gacha).
 
+const C = 'rygb';
 export const AV = ['🦊', '🐼', '🦁', '🐸', '🐙', '🦄', '🐯', '🐵'];
+export const BOT_NAMES = ['Sardor', 'Madina', 'Jasur', 'Dilnoza', 'Bekzod', 'Nigora', 'Aziz', 'Zarina', 'Otabek'];
+export const TARGET = 500;
+export const MAX_PLAYERS = 10;
 
 export const info = id => {
-  if (!Number.isInteger(id) || id < 0 || id >= 108) return null;
   if (id >= 100) return { c: 'w', v: id < 104 ? 'w' : 'f' };
   const r = id % 25;
-  return {
-    c: COLORS[(id / 25) | 0],
-    v: r === 0 ? '0' : r < 19 ? String(1 + ((r - 1) >> 1)) : 'ssrrdd'[r - 19]
-  };
+  return { c: C[(id / 25) | 0], v: r === 0 ? '0' : r < 19 ? String(1 + ((r - 1) >> 1)) : 'ssrrdd'[r - 19] };
 };
+// Raund oxiridagi ochko: raqam — o'zi, ⊘ ⇄ +2 — 20, rang tanlash va +4 — 50.
+export const pts = id => { const v = info(id).v; return /\d/.test(v) ? +v : v === 'w' || v === 'f' ? 50 : 20; };
 
-const rnd = n => {
-  const range = 0x1_0000_0000;
-  const limit = range - (range % n);
-  const a = new Uint32Array(1);
-  do crypto.getRandomValues(a); while (a[0] >= limit);
-  return a[0] % n;
-};
-
-const shuffle = cards => {
-  for (let i = cards.length - 1; i > 0; i--) {
-    const j = rnd(i + 1);
-    [cards[i], cards[j]] = [cards[j], cards[i]];
-  }
-  return cards;
-};
+const rnd = n => { const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] % n; };
+const shuf = a => { for (let i = a.length - 1; i > 0; i--) { const j = rnd(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
 export const create = code => ({
-  code,
-  phase: 'lobby',
-  host: null,
-  players: [],
-  // Stacking is an optional house rule. It is OFF by default, as in classic UNO.
-  rules: { stack: false, challenge: true },
-  g: null,
-  winner: null,
-  seq: 0,
-  ev: []
+  code, phase: 'lobby', host: null, players: [],
+  rules: { stack: false, chal: true, match: true },
+  g: null, winner: null, gain: 0, matchWinner: null, seq: 0, evId: 0, ev: [], botAt: 0, exp: 0
 });
 
 export const P = (s, id) => s.players.find(p => p.id === id);
-export const curId = s => s.g?.order?.[s.g.turn] ?? null;
+export const curId = s => s.g.order[s.g.turn];
+const nx = (g, k = 1) => (((g.turn + g.dir * k) % g.order.length) + g.order.length) % g.order.length;
 
-const nextIndex = (g, steps = 1) =>
-  ((g.turn + g.dir * steps) % g.order.length + g.order.length) % g.order.length;
-const nextId = (g, steps = 1) => g.order[nextIndex(g, steps)];
-
-const take = (s, player, count) => {
-  const g = s.g;
-  const cards = [];
-  while (count-- > 0) {
-    if (!g.deck.length) {
-      // Keep the visible top card; shuffle the rest back into the draw pile.
-      if (g.disc.length < 2) break;
-      const top = g.disc.pop();
-      g.deck = shuffle(g.disc);
-      g.disc = [top];
-    }
-    cards.push(g.deck.pop());
+// Kartalar tugab qolsa, tashlanganlar aralashtiriladi (ustki karta joyida qoladi).
+const take = (s, p, n) => {
+  const g = s.g, got = [];
+  while (n-- > 0) {
+    if (!g.deck.length) { if (g.disc.length < 2) break; const t = g.disc.pop(); g.deck = shuf(g.disc); g.disc = [t]; }
+    got.push(g.deck.pop());
   }
-  if (cards.length) {
-    player.hand.push(...cards);
-    player.uno = false;
-  }
-  return cards;
+  p.hand.push(...got);
+  return got;
 };
+const drawEv = (p, got, pen = 1) => ({ k: 'draw', p: p.id, n: got.length, pen });
 
-export const canPlay = (s, pid, id) => {
-  const g = s.g;
-  const player = P(s, pid);
-  const c = info(id);
-  if (!g || !player || !c || s.phase !== 'play' || curId(s) !== pid || g.challenge) return false;
-  if (!player.hand.includes(id)) return false;
-  if (g.drew != null && id !== g.drew) return false;
-  if (g.pend) return !!s.rules.stack && c.v === g.pk;
-  const top = info(g.disc[g.disc.length - 1]);
-  return c.c === 'w' || c.c === g.color || (top && top.c !== 'w' && c.v === top.v);
-};
-
-const finishRound = (s, pid, events) => {
-  const winner = P(s, pid);
-  if (!winner) return;
-  winner.wins = (winner.wins || 0) + 1;
-  s.phase = 'over';
-  s.winner = pid;
-  s.g.pendingWinner = null;
-  events.push({ k: 'win', p: pid });
-};
-
-export const start = s => {
-  if (s.players.length < 2) return false;
-  s.players.forEach(p => {
-    p.hand = [];
-    p.uno = false;
-  });
-
-  const g = s.g = {
-    deck: shuffle([...Array(108).keys()]),
-    disc: [],
-    color: 'r',
-    turn: 0,
-    dir: 1,
-    pend: 0,
-    pk: null,
-    drew: null,
-    unoCall: null,
-    unoMissed: null,
-    challenge: null,
-    pendingWinner: null,
-    order: s.players.map(p => p.id)
-  };
-
-  s.players.forEach(p => take(s, p, 7));
-
-  // Start on a number card. This avoids ambiguous opening-action handling
-  // and keeps the first turn consistent across every room.
-  let top;
-  do {
-    top = g.deck.pop();
-    if (!/^[0-9]$/.test(info(top).v)) g.deck.unshift(top);
-  } while (!/^[0-9]$/.test(info(top).v));
-
-  g.disc.push(top);
-  g.color = info(top).c;
-  g.turn = rnd(g.order.length);
-  s.phase = 'play';
-  s.winner = null;
-  delete s._unoWasCalled;
-  s.ev = [{ k: 'start' }];
+// ---------- Ro'yxat ----------
+export const addBot = s => {
+  if (s.players.length >= MAX_PLAYERS) return false;
+  const used = new Set(s.players.map(p => p.name));
+  const free = BOT_NAMES.filter(n => !used.has(n));
+  const name = free.length ? free[rnd(free.length)] : 'Bot ' + (s.players.length + 1);
+  const id = crypto.randomUUID().slice(0, 8);
+  const usedAv = new Set(s.players.map(p => p.av)), freeAv = AV.filter(a => !usedAv.has(a));
+  s.players.push({ id, tok: 'bot-' + id, name, av: (freeAv.length ? freeAv : AV)[rnd(freeAv.length || AV.length)], hand: [], wins: 0, pts: 0, bot: true });
   return true;
 };
 
-export const callUno = (s, pid) => {
-  const g = s.g;
+// ---------- Qaysi kartani tashlash mumkin ----------
+export const playable = (s, pid) => {
+  const g = s.g, p = P(s, pid);
+  if (!g || s.phase !== 'play' || !p || curId(s) !== pid || g.chal) return [];
+  const t = info(g.disc[g.disc.length - 1]);
+  return p.hand.filter(id => {
+    if (g.drew != null && id !== g.drew) return false;
+    const c = info(id);
+    if (g.pend) return c.v === g.pk;                       // faqat "ustiga qo'yish" yoqilganda bo'ladi
+    return c.c === 'w' || c.c === g.color || (t.c !== 'w' && c.v === t.v);
+  });
+};
+
+// ---------- Boshlash ----------
+export const start = s => {
+  if (s.matchWinner) { s.players.forEach(p => { p.pts = 0; p.wins = 0; }); s.matchWinner = null; }
+  s.players.forEach(p => { p.hand = []; p.w = false; });
+  const n = s.players.length;
+  const g = s.g = { deck: shuf([...Array(108).keys()]), disc: [], color: 'r', turn: 0, dir: 1, pend: 0, pk: null, drew: null, uno: null, chal: null, order: s.players.map(p => p.id) };
+  s.players.forEach(p => take(s, p, 7));
+  // Birinchi karta rang tanlash yoki +4 bo'lmaydi.
+  let t; for (;;) { t = g.deck.pop(); if (info(t).c !== 'w') break; g.deck.unshift(t); }
+  g.disc.push(t); g.color = info(t).c; g.turn = rnd(n);
+  s.phase = 'play'; s.winner = null; s.gain = 0;
+  const ev = s.ev = [{ k: 'deal' }], c = info(t);
+  if (c.v === 's') { ev.push({ k: 'skip', p: g.order[g.turn] }); g.turn = nx(g); }
+  else if (c.v === 'r') { g.dir = -1; ev.push({ k: 'rev' }); if (n === 2) g.turn = nx(g); }
+  else if (c.v === 'd') { const v = P(s, g.order[g.turn]); ev.push(drawEv(v, take(s, v, 2))); g.turn = nx(g); }
+};
+
+// ---------- Raund tugashi ----------
+const finish = (s, p) => {
+  const g = s.g; let gain = 0;
+  for (const q of s.players) if (q !== p) gain += q.hand.reduce((a, id) => a + pts(id), 0);
+  p.pts += gain; p.wins++; s.phase = 'over'; s.winner = p.id; s.gain = gain; g.uno = null; g.chal = null;
+  if (s.rules.match && p.pts >= TARGET) s.matchWinner = p.id;
+  s.ev.push({ k: 'win', p: p.id, gain, mw: s.matchWinner === p.id });
+};
+
+// ---------- Harakatlar ----------
+const mine = (s, pid) => {
   const p = P(s, pid);
-  if (s.phase !== 'play' || !p || curId(s) !== pid || p.hand.length !== 2 || g.challenge) {
-    return 'UNO! faqat navbatingizda, qo‘lingizda 2 ta karta qolganda aytiladi';
-  }
-  if (g.unoCall === pid) return null;
-  g.unoMissed = null;
-  g.unoCall = pid;
-  s.ev = [{ k: 'unoCall', p: pid }];
+  if (s.phase !== 'play' || !p || curId(s) !== pid) return "Hozir sizning navbatingiz emas";
   return null;
 };
 
-export const play = (s, pid, id, color) => {
-  const g = s.g;
-  const p = P(s, pid);
+export const play = (s, pid, id, color, uno) => {
+  const g = s.g, p = P(s, pid), e = mine(s, pid); if (e) return e;
+  if (g.chal) return "Avval +4 ga javob bering";
+  if (!p.hand.includes(id) || !playable(s, pid).includes(id)) return "Bu kartani hozir tashlab bo'lmaydi";
   const c = info(id);
-
-  if (!canPlay(s, pid, id)) return 'Bu kartani hozir tashlab bo‘lmaydi';
-  if (c.c === 'w' && !COLORS.includes(color)) return 'Rangni tanlang';
-
-  const previousColor = g.color;
-  const pendingBeforePlay = g.pend;
-  g.unoMissed = null;
-  p.hand.splice(p.hand.indexOf(id), 1);
-  p.uno = false;
-  g.disc.push(id);
-  g.drew = null;
-  g.unoCall = null;
+  if (c.c === 'w' && !C.includes(color)) return "Rangni tanlang";
+  const prev = g.color, n = g.order.length, vic = P(s, g.order[nx(g)]);
+  g.uno = null;
+  p.hand.splice(p.hand.indexOf(id), 1); g.disc.push(id); g.drew = null;
   g.color = c.c === 'w' ? color : c.c;
-
-  const ev = s.ev = [{ k: 'p', p: pid, c: id }];
-  let step = 1;
-
-  if (c.v === 's') {
-    step = 2;
-    ev.push({ k: 'skip', p: nextId(g) });
-  } else if (c.v === 'r') {
-    g.dir *= -1;
-    ev.push({ k: 'rev' });
-    // In a two-player game, Reverse behaves like Skip.
-    if (g.order.length === 2) step = 2;
+  const ev = s.ev = [{ k: 'p', p: pid, c: id, col: g.color }]; let step = 1;
+  if (c.v === 's') { step = 2; ev.push({ k: 'skip', p: vic.id }); }
+  else if (c.v === 'r') { g.dir *= -1; ev.push({ k: 'rev' }); if (n === 2) step = 2; }
+  else if (c.v === 'd' || c.v === 'f') {
+    const k = c.v === 'd' ? 2 : 4;
+    if (s.rules.stack) { g.pend += k; g.pk = c.v; }
+    else if (c.v === 'f' && s.rules.chal) g.chal = { by: pid, to: vic.id, bad: p.hand.some(h => info(h).c === prev) };
+    else { ev.push(drawEv(vic, take(s, vic, k))); step = 2; }
   }
-
-  if (c.v === 'd' || c.v === 'f') {
-    const penalty = c.v === 'd' ? 2 : 4;
-    if (s.rules.stack) {
-      g.pend += penalty;
-      g.pk = c.v;
-    } else if (c.v === 'd') {
-      const target = P(s, nextId(g));
-      const cards = take(s, target, penalty);
-      ev.push({ k: 'draw', p: target.id, n: cards.length, pen: 1 });
-      step = 2;
-    } else {
-      // The next player may accept the +4 or challenge it.
-      const targetId = nextId(g);
-      const legal = !p.hand.some(cardId => info(cardId)?.c === previousColor);
-      g.challenge = { offender: pid, target: targetId, legal, color: previousColor };
-    }
-  }
-
-  // A missed UNO call stays catchable until the next player begins an action.
-  // This mirrors the real-game catch window instead of penalizing automatically.
-  if (p.hand.length === 1) {
-    if (s._unoWasCalled === pid) {
-      p.uno = true;
-    } else {
-      g.unoMissed = pid;
-      ev.push({ k: 'unoMissed', p: pid });
-    }
-  }
-  delete s._unoWasCalled;
-
   if (!p.hand.length) {
-    // A final +4 remains challengeable. The round is decided only after the
-    // next player accepts it or makes an unsuccessful challenge.
-    if (c.v === 'f' && !s.rules.stack) {
-      g.pendingWinner = pid;
-      g.turn = nextIndex(g, step);
-      return null;
-    }
-
-    // A final +2 (or a stacked draw card) still resolves its penalty first.
-    if (c.v === 'd' || c.v === 'f') {
-      const target = P(s, nextId(g));
-      const count = s.rules.stack ? pendingBeforePlay + (c.v === 'd' ? 2 : 4) : (c.v === 'd' ? 2 : 4);
-      if (count > 0) {
-        const cards = take(s, target, count);
-        ev.push({ k: 'draw', p: target.id, n: cards.length, pen: 1 });
-      }
-    }
-    g.pend = 0;
-    g.pk = null;
-    g.challenge = null;
-    finishRound(s, pid, ev);
-    return null;
+    if (g.pend) { const v = P(s, g.order[nx(g)]); ev.push(drawEv(v, take(s, v, g.pend))); g.pend = 0; g.pk = null; }
+    if (g.chal) { const v = P(s, g.chal.to); ev.push(drawEv(v, take(s, v, 4))); g.chal = null; }
+    finish(s, p); return null;
   }
-
-  g.turn = nextIndex(g, step);
+  if (p.hand.length === 1) { if (uno) ev.push({ k: 'uno', p: pid }); else g.uno = { p: pid }; }
+  g.turn = nx(g, step);
   return null;
-};
-
-// Record the explicit UNO call for the action immediately following it.
-// This is kept separately from the visible one-card status.
-export const markUnoCall = (s, pid) => {
-  const err = callUno(s, pid);
-  if (!err) s._unoWasCalled = pid;
-  return err;
 };
 
 export const draw = (s, pid) => {
-  const g = s.g;
-  const p = P(s, pid);
-  if (s.phase !== 'play' || !p || curId(s) !== pid || g.drew != null || g.challenge) return 'Hozir karta tortib bo‘lmaydi';
-
-  s.ev = [];
-  g.unoCall = null;
-  g.unoMissed = null;
-  delete s._unoWasCalled;
-
-  if (g.pend) {
-    const cards = take(s, p, g.pend);
-    s.ev.push({ k: 'draw', p: pid, n: cards.length, pen: 1 });
-    g.pend = 0;
-    g.pk = null;
-    g.turn = nextIndex(g);
-    return null;
-  }
-
-  const cards = take(s, p, 1);
-  s.ev.push({ k: 'draw', p: pid, n: cards.length });
-  if (cards.length && canPlay(s, pid, cards[0])) {
-    g.drew = cards[0];
-  } else {
-    g.turn = nextIndex(g);
-  }
+  const g = s.g, p = P(s, pid), e = mine(s, pid); if (e) return e;
+  if (g.chal) return "Avval +4 ga javob bering";
+  if (g.drew != null) return "Karta allaqachon tortilgan";
+  g.uno = null; s.ev = [];
+  if (g.pend) { s.ev.push(drawEv(p, take(s, p, g.pend))); g.pend = 0; g.pk = null; g.turn = nx(g); return null; }
+  const got = take(s, p, 1); s.ev.push(drawEv(p, got, 0));
+  if (got.length && playable(s, pid).includes(got[0])) g.drew = got[0]; else g.turn = nx(g);
   return null;
 };
 
 export const pass = (s, pid) => {
-  const g = s.g;
-  if (s.phase !== 'play' || curId(s) !== pid || g.drew == null || g.challenge) return 'Hozir navbatni o‘tkazib bo‘lmaydi';
-  g.drew = null;
-  g.unoCall = null;
-  g.unoMissed = null;
-  delete s._unoWasCalled;
-  s.ev = [];
-  g.turn = nextIndex(g);
+  const g = s.g, e = mine(s, pid); if (e) return e;
+  if (g.drew == null) return "Hozir o'tkazib bo'lmaydi";
+  g.drew = null; s.ev = []; g.turn = nx(g); return null;
+};
+
+// +4 ni qabul qilish: 4 ta karta olinadi va navbat o'tadi.
+export const accept = (s, pid) => {
+  const g = s.g, p = P(s, pid), e = mine(s, pid); if (e) return e;
+  if (!g.chal) return "Qabul qiladigan narsa yo'q";
+  g.uno = null; g.chal = null;
+  s.ev = [drawEv(p, take(s, p, 4))]; g.turn = nx(g); return null;
+};
+
+// +4 ga e'tiroz: aybdor bo'lsa — u 4 ta oladi, aks holda e'tiroz bildirgan 6 ta oladi.
+export const challenge = (s, pid) => {
+  const g = s.g, p = P(s, pid), e = mine(s, pid); if (e) return e;
+  if (!g.chal) return "E'tiroz bildiradigan narsa yo'q";
+  const by = P(s, g.chal.by), bad = g.chal.bad; g.chal = null; g.uno = null;
+  s.ev = [{ k: 'chal', p: pid, t: by.id, bad }];
+  if (bad) s.ev.push(drawEv(by, take(s, by, 4)));
+  else { s.ev.push(drawEv(p, take(s, p, 6))); g.turn = nx(g); }
   return null;
 };
 
+// Oxirgi karta qolgan o'yinchi "UNO" demagan bo'lsa, keyingi o'yinchi harakat qilguncha ushlash mumkin.
 export const catchUno = (s, pid) => {
   const g = s.g;
-  if (s.phase !== 'play' || !g?.unoMissed || g.unoMissed === pid || !P(s, pid)) {
-    return 'Hozir UNO demagan o‘yinchini ushlab qolib bo‘lmaydi';
-  }
-  const offender = P(s, g.unoMissed);
-  const offenderId = offender.id;
-  const cards = take(s, offender, 2);
-  offender.uno = false;
-  g.unoMissed = null;
-  s.ev = [{ k: 'catchUno', p: pid, offender: offenderId, n: cards.length }];
-  return null;
+  if (s.phase !== 'play' || !g.uno || g.uno.p === pid || !g.order.includes(pid)) return "Kech qoldingiz";
+  const v = P(s, g.uno.p); g.uno = null;
+  s.ev = [{ k: 'catch', p: pid, t: v.id }, drawEv(v, take(s, v, 2))]; return null;
 };
-
-export const acceptDrawFour = (s, pid) => {
+export const callUno = (s, pid) => {
   const g = s.g;
-  if (s.phase !== 'play' || !g.challenge || g.challenge.target !== pid || curId(s) !== pid) return 'Hozir +4 ni qabul qilib bo‘lmaydi';
-  const { offender } = g.challenge;
-  const p = P(s, pid);
-  const pendingWinner = g.pendingWinner;
-  g.unoMissed = null;
-  const cards = take(s, p, 4);
-  g.challenge = null;
-  s.ev = [{ k: 'draw', p: pid, n: cards.length, pen: 1 }, { k: 'accept4', p: pid, offender }];
-  if (pendingWinner) finishRound(s, pendingWinner, s.ev);
-  else g.turn = nextIndex(g);
-  return null;
+  if (s.phase !== 'play' || !g.uno || g.uno.p !== pid) return "Hozir UNO deb bo'lmaydi";
+  g.uno = null; s.ev = [{ k: 'uno', p: pid }]; return null;
 };
 
-export const challengeDrawFour = (s, pid) => {
-  const g = s.g;
-  if (s.phase !== 'play' || !g.challenge || g.challenge.target !== pid || curId(s) !== pid) return 'Hozir +4 ga e’tiroz bildira olmaysiz';
-
-  const { offender, legal } = g.challenge;
-  const challenger = P(s, pid);
-  g.unoMissed = null;
-  const offenderPlayer = P(s, offender);
-  g.challenge = null;
-
-  if (legal) {
-    const cards = take(s, challenger, 6);
-    s.ev = [{ k: 'draw', p: pid, n: cards.length, pen: 1 }, { k: 'challenge', p: pid, offender, success: false }];
-    if (g.pendingWinner) finishRound(s, g.pendingWinner, s.ev);
-    else g.turn = nextIndex(g);
-  } else {
-    const cards = take(s, offenderPlayer, 4);
-    // A successful challenge lets the challenger keep the turn. If the +4
-    // was played as the last card, the offender must take four and stay in.
-    g.pendingWinner = null;
-    s.ev = [{ k: 'draw', p: offender, n: cards.length, pen: 1 }, { k: 'challenge', p: pid, offender, success: true }];
-  }
-  return null;
-};
-
-// Host may skip a disconnected player's turn. Pending penalties and an
-// unanswered +4 are resolved as accepted, so a room cannot become stuck.
+// Aloqasi uzilgan o'yinchining navbatini xona egasi o'tkazib yuboradi.
 export const skip = s => {
-  const g = s.g;
-  const pid = curId(s);
-  const p = P(s, pid);
-  s.ev = [];
-  g.drew = null;
-  g.unoCall = null;
-  g.unoMissed = null;
-  delete s._unoWasCalled;
-
-  if (g.challenge) {
-    const pendingWinner = g.pendingWinner;
-    const cards = take(s, p, 4);
-    s.ev.push({ k: 'draw', p: pid, n: cards.length, pen: 1 }, { k: 'accept4', p: pid, offender: g.challenge.offender });
-    g.challenge = null;
-    if (pendingWinner) {
-      finishRound(s, pendingWinner, s.ev);
-      return;
-    }
-  } else if (g.pend) {
-    const cards = take(s, p, g.pend);
-    s.ev.push({ k: 'draw', p: pid, n: cards.length, pen: 1 });
-    g.pend = 0;
-    g.pk = null;
-  }
-
-  g.turn = nextIndex(g);
+  const g = s.g, p = P(s, curId(s)); s.ev = []; g.drew = null; g.uno = null;
+  if (g.chal) { g.chal = null; s.ev.push(drawEv(p, take(s, p, 4))); }
+  else if (g.pend) { s.ev.push(drawEv(p, take(s, p, g.pend))); g.pend = 0; g.pk = null; }
+  g.turn = nx(g);
 };
 
+// ---------- Bot ----------
+// Bitta chaqiruv — bitta harakat. true qaytarsa, harakat qilindi.
+export const botAct = (s, pid) => {
+  const g = s.g, p = P(s, pid);
+  if (!g || s.phase !== 'play' || !p || curId(s) !== pid) return false;
+  if (g.uno && g.uno.p !== pid && rnd(100) < 60) return !catchUno(s, pid);
+  if (g.chal) return !(rnd(100) < 25 ? challenge(s, pid) : accept(s, pid));
+  const can = playable(s, pid);
+  if (!can.length) return !(g.drew != null ? pass(s, pid) : draw(s, pid));
+  const hand = p.hand, nxt = P(s, g.order[nx(g)]), cnt = { r: 0, y: 0, g: 0, b: 0 };
+  for (const h of hand) { const c = info(h); if (c.c !== 'w') cnt[c.c]++; }
+  const hasColor = hand.some(h => info(h).c === g.color);
+  const score = id => {
+    const c = info(id); let v = rnd(6);
+    if (c.c === 'w') v += hand.length <= 2 ? 6 : -22;
+    else v += cnt[c.c] * 2 + pts(id) / 10;
+    if ('sdrf'.includes(c.v)) v += nxt.hand.length <= 2 ? 28 : 6;
+    if (c.v === 'f' && hasColor) v -= 12;                  // e'tirozga tushib qolish xavfi
+    return v;
+  };
+  const id = can.reduce((a, b) => score(b) > score(a) ? b : a);
+  const best = Object.keys(cnt).reduce((a, b) => cnt[b] > cnt[a] ? b : a);
+  const col = cnt[best] ? best : C[rnd(4)];
+  return !play(s, pid, id, col, rnd(100) < 88);
+};
+
+// ---------- Har bir o'yinchiga ko'rinadigan holat ----------
 export const view = (s, pid, online) => {
-  const g = s.g;
-  const me = P(s, pid);
-  const live = g && s.phase !== 'lobby';
-  return {
-    t: 'st',
-    code: s.code,
-    phase: s.phase,
-    host: s.host,
-    rules: s.rules,
-    me: pid,
-    seq: s.seq,
-    ev: s.ev,
-    winner: s.winner,
-    players: s.players.map(p => ({
-      id: p.id,
-      name: p.name,
-      av: p.av,
-      n: p.hand.length,
-      uno: !!p.uno,
-      wins: p.wins,
-      on: online.has(p.id)
-    })),
+  const g = s.g, me = P(s, pid), live = g && s.phase !== 'lobby';
+  const out = {
+    t: 'st', code: s.code, phase: s.phase, host: s.host, rules: s.rules, me: pid, seq: s.seq, evId: s.evId, ev: s.ev,
+    winner: s.winner, gain: s.gain, mw: s.matchWinner, target: TARGET,
+    players: s.players.map(p => ({ id: p.id, name: p.name, av: p.av, n: p.hand.length, wins: p.wins, pts: p.pts, on: !!p.bot || online.has(p.id), bot: !!p.bot, w: !!p.w })),
     hand: me ? me.hand : [],
     g: live ? {
-      top: g.disc[g.disc.length - 1],
-      color: g.color,
-      turn: curId(s),
-      dir: g.dir,
-      pend: g.pend,
-      pk: g.pk,
-      drew: g.drew != null && curId(s) === pid ? g.drew : null,
-      deck: g.deck.length,
-      challenge: g.challenge ? {
-        offender: g.challenge.offender,
-        target: g.challenge.target,
-        color: g.challenge.color
-      } : null,
-      unoCall: g.unoCall,
-      unoMissed: g.unoMissed
+      top: g.disc[g.disc.length - 1], pile: g.disc.slice(-6), color: g.color, turn: curId(s), dir: g.dir, pend: g.pend, pk: g.pk,
+      drew: g.drew != null && curId(s) === pid ? g.drew : null, deck: g.deck.length,
+      chal: g.chal ? { by: g.chal.by, to: g.chal.to } : null, uno: g.uno ? g.uno.p : null,
+      can: playable(s, pid), order: g.order
     } : null
   };
+  if (s.phase === 'over') out.rest = Object.fromEntries(s.players.map(p => [p.id, p.hand.reduce((a, id) => a + pts(id), 0)]));
+  return out;
 };
