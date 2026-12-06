@@ -2,7 +2,7 @@
 <html lang="uz">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#04191e">
 <title>Davra — do'stlar bilan karta o'yini</title>
 <meta name="description" content="Xona oching, havolani do'stlarga yuboring va birga UNO o'ynang. Ro'yxatdan o'tish shart emas.">
@@ -31,7 +31,11 @@
 </div></main>
 
 <div id="room" hidden>
-  <div id="stage"><div id="tbl" class="lob"><div id="dir"></div><div id="ring"></div><div class="pile" id="deck" role="button" aria-label="Karta tortish"></div><div class="pile" id="disc"></div><div id="seats"></div></div></div>
+  <div id="stage"><div id="table" class="lob">
+    <div id="tbl"></div>
+    <div id="board"><div id="glow"></div><div id="dir"></div><div id="ring"></div><div class="pile" id="deck" role="button" aria-label="Karta tortish"></div><div class="pile" id="disc"></div><div id="seats"></div></div>
+  </div></div>
+  <div id="me" hidden><div class="char"><div class="hd"><span class="e"></span></div><div class="sh"></div></div><div class="sname"></div></div>
   <div id="top">
     <button class="ib" id="bk" aria-label="Chiqish"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
     <button class="pill" id="cp" aria-label="Xona kodini nusxalash"><span id="code"></span><svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6.5A2.5 2.5 0 0 1 7.5 4H15"/></svg></button>
@@ -86,7 +90,7 @@
   <p><b>Tortish.</b> Tashlay oladigan kartangiz bo'lmasa, bitta karta torting. U mos kelsa, tashlashingiz yoki qoldirishingiz mumkin.</p>
   <p><b>UNO!</b> Qo'lingizda bitta karta qolganda UNO deng: 2 ta kartangiz qolganda UNO tugmasini bosib, keyin kartani tashlang. Unutsangiz, keyingi o'yinchi yurishidan oldin kimdir «Ushla!» bossa, 2 ta karta olasiz.</p>
   <p><b>Ochko.</b> Raund g'olibi boshqalarning qo'lidagi kartalar ochkosini oladi: raqam — o'zi, ⊘ ⇄ +2 — 20, rang tanlash va +4 — 50. Birinchi bo'lib 500 ga yetgan o'yinni yutadi.</p>
-</div><button class="btn p" id="rlx">Tushunarli</button></div></div>
+</div><label class="sw"><span>Rang ko'rligi rejimi<small>Kartalarda shakl belgisi ko'rinadi</small></span><input type="checkbox" id="cbt"></label><button class="btn p" id="rlx">Tushunarli</button></div></div>
 
 <div id="fx"></div>
 <canvas id="cf"></canvas>

@@ -4,7 +4,7 @@
 // Rasmiy qoidalar: 7 ta karta, +4 ga e'tiroz, UNO deyish va "ushlash", ochko hisobi (500 gacha).
 
 const C = 'rygb';
-export const AV = ['🦊', '🐼', '🦁', '🐸', '🐙', '🦄', '🐯', '🐵'];
+export const AV = ['🦊', '🐼', '🦁', '🐸', '🐙', '🦄', '🐯', '🐵', '🐻', '🐰', '🦉', '🐲'];
 export const BOT_NAMES = ['Sardor', 'Madina', 'Jasur', 'Dilnoza', 'Bekzod', 'Nigora', 'Aziz', 'Zarina', 'Otabek'];
 export const TARGET = 500;
 export const MAX_PLAYERS = 10;

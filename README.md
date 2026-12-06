@@ -44,7 +44,9 @@ Xona ochilganda (yoki xona egasi kutish oynasida) sozlash mumkin:
 - **O'yin ketayotganda kirsam-chi?** — tomoshabin bo'lasiz va keyingi raundda o'yinga qo'shilasiz.
 - **Kimdir internetdan uzilib qoldi** — xona egasida "O'tkazib yuborish" tugmasi chiqadi. Xona egasining o'zi uzilsa, boshqa o'yinchi "Xona egasi bo'lish" ni bosadi.
 - **Sahifa yangilansa** — o'yinchi o'z o'rniga avtomatik qaytadi.
-- **Ovoz** — tepadagi dinamik tugmasi bilan o'chiriladi. Rang ko'rolmaydigan o'yinchilar uchun kartalarda shakl belgisi bor (brauzer konsolida `localStorage.cb=1` yozilsa yoqiladi).
+- **Personajlar** — har bir o'yinchi tanlagan personaji (12 tadan) bilan stolda o'tiradi. Kartalar tashlanganda ular sevinadi, jazo olganda silkinadi, yutgan o'yinchi tojli holda markazga chiqadi.
+- **Animatsiyalar** — telefoningizdagi "animatsiyani kamaytirish" sozlamasidan qat'i nazar doim ishlaydi.
+- **Ovoz** — tepadagi dinamik tugmasi bilan o'chiriladi. Rang ko'rolmaydigan o'yinchilar uchun qoidalar oynasida (? tugmasi) shakl belgilarini yoqish mumkin.
 - **Nimadir o'zgartirmoqchiman** — GitHub'da faylni yangisiga almashtiring, Cloudflare saytni o'zi yangilaydi.
 - **Bepul limit** — kuniga 100 000 so'rov; do'stlar o'yini uchun juda yetarli.
 
