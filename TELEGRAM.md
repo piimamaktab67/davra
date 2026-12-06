@@ -9,4 +9,4 @@
 
 Buyruqlar: `/start`, `/uno`, `/play`, `/help`, `/stat` (faqat admin).
 
-**Muhim:** `wrangler.jsonc` ichidagi `v1`, `v2`, `v3` migratsiya teglarini o'zgartirmang. O'yin xonalari yangi SQLite `RoomSQLite` klassida ishlaydi. Eski `Room` namespace'dagi faol xonalar ko'chirilmaydi; deploydan so'ng yangi xona oching. `Hub` ma'lumotlari saqlanadi. Batafsil ma'lumot README'da.
+**Muhim:** `wrangler.jsonc` ichidagi `v1`, `v2`, `v3` migratsiya teglarini o'zgartirmang. `Room` SQLite namespace'i `v3` rename migratsiyasi bilan `RoomSQLite` nomiga o'tadi; shu sabab mavjud xona ma'lumotlari bir xil namespace'da qolishi kerak. `Hub` ma'lumotlari ham saqlanadi. Ushbu rename faqat Cloudflare'dagi avvalgi `v1: Room` va `v2: Hub` migratsiya tarixi bilan mos kelganda qo'llanadi. Batafsil ma'lumot README'da.

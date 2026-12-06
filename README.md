@@ -115,14 +115,14 @@ Maxfiylik sahifasi: `/privacy.html`.
 
 ---
 
-## Cloudflare Free: Durable Objects SQLite tuzatishi
+## Cloudflare Free: Durable Objects migratsiyasi
 
-Ushbu paket Cloudflare Workers Free talabiga mos ravishda yangi o'yin xonalari uchun `RoomSQLite` nomli SQLite Durable Object ishlatadi.
+Telegram loyihasining dastlabki Wrangler konfiguratsiyasidagi migratsiya tarixi saqlanadi:
 
-- `v1` (`Room`, `new_classes`) — eski migratsiya tarixi. Uni o'zgartirmang.
-- `v2` (`Hub`, `new_sqlite_classes`) — foydalanuvchi/referral/statistika ma'lumotlari saqlanadigan SQLite namespace. Uni o'zgartirmang.
-- `v3` (`RoomSQLite`, `new_sqlite_classes`) — yangi o'yin xonalari uchun SQLite namespace.
+- `v1` — `Room` SQLite Durable Object.
+- `v2` — `Hub` SQLite Durable Object.
+- `v3` — `Room` klassini `RoomSQLite` deb rename qilish.
 
-`ROOM` binding endi `RoomSQLite` klassiga ulangan. Eski `Room` klassi kodda va migratsiya tarixida qoldirilgan, lekin yangi so'rovlar unga yuborilmaydi. Cloudflare DO storage backend'ini mavjud klassda joyida almashtirishga ruxsat bermagani uchun bu alohida yangi klass orqali bajariladi.
+`ROOM` binding `RoomSQLite` ga ulanadi. `v3` yangi namespace yaratmaydi: Cloudflare'ning rename migratsiyasi mavjud `Room` namespace'ini yangi klass nomiga o'tkazadi, uning saqlangan ma'lumotlariga kirishni davom ettiradi. `Hub` o'zining avvalgi SQLite namespace'ida qoladi.
 
-**Eslatma:** eski `Room` namespace'dagi faol o'yin xonalari `RoomSQLite` ga avtomatik ko'chirilmaydi. Yangilashdan keyin yangi xona yaratish kerak bo'ladi. `Hub` esa o'zining mavjud SQLite namespace'idan foydalanishda davom etadi. `wrangler.jsonc` dagi `v1`, `v2`, `v3` teglarini o'chirmang, qayta nomlamang yoki tartibini o'zgartirmang.
+**Muhim:** bu konfiguratsiya remote Worker'ning avvalgi migratsiya tarixi `v1: Room (new_sqlite_classes)` va `v2: Hub (new_sqlite_classes)` bilan mos bo'lishi shart. `wrangler.jsonc` dagi migratsiya teglarini o'chirmang, qayta nomlamang yoki tartibini o'zgartirmang. Agar Cloudflare Dashboard'dagi migration history boshqa bo'lsa, deploydan oldin o'sha tarixni tekshirish kerak.

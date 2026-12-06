@@ -82,7 +82,7 @@ export default {
   }
 };
 
-export class Room extends DurableObject {
+class Room extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.env = env;
@@ -303,7 +303,6 @@ export class Room extends DurableObject {
 }
 
 
-// New SQLite-backed room namespace for Workers Free plan.
-// The historical Room class remains exported so the v1 migration history
-// is preserved; all new game-room traffic uses RoomSQLite via env.ROOM.
+// v3 renames the existing SQLite-backed Room namespace to RoomSQLite.
+// This preserves the existing Durable Object namespace and its stored data.
 export class RoomSQLite extends Room {}
