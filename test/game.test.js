@@ -179,3 +179,19 @@ test('fuzz: botlar bilan 600 ta to\'liq o\'yin (hamma qoida kombinatsiyalari)', 
   }
   console.log(`  ${games} o'yin, ${steps} harakat`);
 });
+
+test('bot qiyinligi: oson, o‘rtacha va qiyin rejimlar to‘liq raundni yakunlaydi', () => {
+  for (const difficulty of ['easy', 'normal', 'hard']) {
+    for (let round = 0; round < 8; round++) {
+      const s = G.create('BOT-' + difficulty);
+      for (let i = 0; i < 4; i++) s.players.push({ id: 'b' + i, tok: 'bot-' + i, name: 'Bot ' + i, av: '🐼', hand: [], wins: 0, pts: 0, bot: true });
+      G.start(s);
+      for (let k = 0; k < 4000 && s.phase === 'play'; k++) {
+        const current = G.curId(s);
+        assert.ok(G.botAct(s, current, difficulty), `${difficulty}: bot harakati bajarilishi kerak`);
+        assert.equal(total(s), 108);
+      }
+      assert.equal(s.phase, 'over', `${difficulty}: raund yakunlanishi kerak`);
+    }
+  }
+});

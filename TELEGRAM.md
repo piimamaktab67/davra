@@ -1,29 +1,59 @@
-# Davra Telegram Mini App — sozlash
+# Davra 2.0 — Telegram ulanishi
 
-1. `@BotFather` orqali bot yarating.
-2. Cloudflare Worker’da `BOT_TOKEN`, `BOT_USERNAME`, `WEBHOOK_SECRET`, `ADMIN_IDS` Secretlarini belgilang.
-3. `npx wrangler deploy` bilan deploy qiling.
-4. `https://SIZNING-WORKER-URL/api/setup?key=WEBHOOK_SECRET` manzilini oching.
-5. Javobdagi `webhook.ok`, `commands.ok`, `menu.ok` qiymatlarini tekshiring.
-6. BotFather → `/mybots` → bot → Bot Settings → Configure Mini App / Enable Mini App orqali Worker URL’ini kiriting.
-7. Botga `/start` yuboring. Guruhda `/uno` buyrug‘ini sinang.
+## 1. Bot yaratish
+1. Telegram’da `@BotFather` orqali bot yarating.
+2. Bot username’ni va tokenni saqlang.
+3. Cloudflare Worker Secrets’ga `BOT_TOKEN`, `BOT_USERNAME`, `WEBHOOK_SECRET`, `ADMIN_IDS` kiriting.
 
-## Oddiy foydalanuvchi buyruqlari
+## 2. Mini App va webhook
+1. `npx wrangler deploy` bilan Worker’ni joylang.
+2. `https://SIZNING-WORKER-URL/api/setup?key=WEBHOOK_SECRET` manzilini bir marta chaqiring.
+3. Natijada `webhook.ok`, `commands.ok` va `menu.ok` qiymatlari `true` bo‘lishini tekshiring.
+4. BotFather → `/mybots` → bot → Bot Settings → Menu Button / Configure Mini App bo‘limida Worker URL’ini belgilang.
+5. Mavjud bo‘lsa, Main Mini App URL’ini ham Worker URL’iga o‘rnating.
 
-`/start`, `/games`, `/uno`, `/profile`, `/leaderboard`, `/help`.
+## 3. Inline rejimni yoqish
+BotFather’ga `/setinline` yuboring, botni tanlang va inline placeholder matnini kiriting. Shundan keyin istalgan Telegram chatida `@BOT_USERNAME` deb yozilganda Davra’ning xona, challenge va profil ulashish takliflari chiqishi kerak.
 
-## Admin buyruqlari
+`/api/setup` webhook uchun `inline_query` update’ini ham yoqadi. Lekin BotFather’dagi `/setinline` alohida bajarilishi shart.
 
-`/admin`, `/stats`, `/stat`, `/ban TELEGRAM_ID`, `/unban TELEGRAM_ID`, `/announce xabar`, `/maintenance on`, `/maintenance off [xabar]`.
+## 4. Foydalanuvchi buyruqlari
+- `/start` — bosh menyu.
+- `/games` — UNO haqida.
+- `/uno` — yangi xona.
+- `/profile` — profil, XP va statistika.
+- `/leaderboard` — haftalik reyting.
+- `/tournaments` — turnirlar.
+- `/club` — klublar.
+- `/challenge` — do‘st bilan duel.
+- `/events` — tadbirlar.
+- `/help` — yordam.
 
-Admin ruxsati `ADMIN_IDS` Secret orqali serverda tekshiriladi. Admin panelni botdagi `/admin` buyrug‘i orqali shaxsiy chatda oching. Oddiy brauzerda yoki Telegram tasdiqlashisiz admin API ishlamaydi.
+Guruhda botga kerakli huquqlar berilgach `/uno` yuborish mumkin. O‘yin xonasi Mini App deep-link orqali ochiladi.
 
-## O‘yin
+## 5. Admin buyruqlari
+- `/admin` — admin panel.
+- `/stats` yoki `/stat` — statistika.
+- `/ban TELEGRAM_ID`, `/unban TELEGRAM_ID` — foydalanuvchini cheklash/bekor qilish.
+- `/announce xabar` — e’lon.
+- `/maintenance on`, `/maintenance off [xabar]` — texnik tanaffus.
 
-Davra hozir faqat UNO’ni qo‘llab-quvvatlaydi. Guruhda `/uno` yuborilganda bot xona yaratadi va do‘stlarga ulashish uchun Mini App deep-link beradi.
+Admin ruxsati `ADMIN_IDS` Secret bilan tekshiriladi. Admin panel oddiy brauzer sessiyasidan ruxsat olmaydi; Telegram imzolangan `initData` talab etiladi.
 
-Har yangi deploydan so‘ng `/api/setup?key=WEBHOOK_SECRET` endpointini qayta chaqiring.
+## 6. Telegram imkoniyatlari
+- Profil, xona, challenge, klub va turnirlar `startapp` deep-link orqali ochiladi.
+- O‘yin natijasi Davra posteriga aylanadi va Telegram Story yoki tayyor xabar sifatida ulashiladi. `shareToStory` uchun Mini App API 7.8+, `shareMessage` uchun 8.0+ kerak; eski klientlarda oddiy `t.me/share/url` havolasi ishlatiladi.
+- Tayyor xabar ulashish uchun botning inline rejimi BotFather’da `/setinline` bilan yoqilgan bo‘lishi lozim.
+- Foydalanuvchi botdan bildirishnomalarni alohida yoqishi/o‘chirishi mumkin.
+- Mini App’da to‘liq ekran va bosh ekranga qo‘shish tugmalari Telegram versiyasi qo‘llasa ishlaydi.
+- Inline query orqali foydalanuvchi istalgan chatga Davra havolasini ulashishi mumkin.
 
-## Migratsiya
+## 7. Xavfsizlik va test
+- Tokenlar, `WEBHOOK_SECRET` va haqiqiy `.dev.vars` faylini GitHub’ga yuklamang.
+- Admin ro‘yxatiga faqat ishonchli Telegram ID’larni qo‘shing.
+- Challenge, xona va turnirga kirish serverda tekshiriladi.
+- Tomoshabin sessiyasi o‘yinchi qo‘llarini va sessiya tokenlarini olmasligi kerak.
+- Bot, inline, Story, Mini App va WebSocket’ni haqiqiy Telegram Android/iOS/Desktop’da alohida sinang.
 
-`wrangler.jsonc` dagi `v1`–`v4` tarixini saqlang. `v5` ishlatilmaydigan `DominoRoom` namespace’ini Cloudflare’dan o‘chiradi. Deploydan oldin bu namespace ichidagi kerakli tarixiy ma’lumotlar yo‘qligini tekshiring — o‘chirish qaytarilmaydi.
+## 8. Migratsiya
+`wrangler.jsonc` dagi `v1`–`v4` migratsiyalarini saqlang. `v5` eski `DominoRoom` Durable Object namespace’ini o‘chiradi; bu amal qaytarilmaydi. Deploydan oldin tarixiy Domino ma’lumotlari kerak emasligiga ishonch hosil qiling.

@@ -19,7 +19,7 @@ if (TG) {
 const tok = SS('tok') || (() => { const t = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2)) + Date.now(); SS('tok', t); return t; })();
 
 let name = TG_USER ? ([TG_USER.first_name, TG_USER.last_name].filter(Boolean).join(' ').slice(0, 14) || 'Mehmon') : (LS('name') || ''), av = TG_USER ? AVS[ME % AVS.length] : (LS('av') || AVS[0]), ws, code, V, mute = LS('mute') === '1', retry = 0, dead = true, fresh = true;
-let armed = false, pickId = null, srcRect = null, srcId = 0, srcAt = 0, autoSolo = false;
+let armed = false, pickId = null, srcRect = null, srcId = 0, srcAt = 0, autoSolo = false, watchMode = false, profileData = null;
 
 document.body.classList.toggle('cb', LS('cb') === '1');
 $('#cbt').checked = LS('cb') === '1';
@@ -237,7 +237,7 @@ function renderHand(first) {
 
 function renderHUD() {
   const v = V, g = v.g, play = v.phase === 'play' && g, me = v.me;
-  const inGame = !!(g && g.order.includes(me)), spec = !!(pl(me) && pl(me).w);
+  const inGame = !!(g && g.order.includes(me)), spec = !!v.spectator || !!(pl(me) && pl(me).w);
   const mine = play && inGame && g.turn === me, cur = play ? pl(g.turn) : null;
   if (!mine || v.hand.length !== 2) armed = armed && mine && v.hand.length === 2;
   const t = $('#turn'); t.hidden = !play; t.className = mine ? 'mine' : '';
@@ -270,8 +270,10 @@ function renderLobby() {
   $('#stack').checked = v.rules.stack; $('#chalr').checked = v.rules.chal && !v.rules.stack; $('#match').checked = v.rules.match;
   $('#stack').disabled = $('#match').disabled = !host; $('#chalr').disabled = !host || v.rules.stack;
   $('#go').hidden = !host; $('#go').disabled = v.players.length < 2; $('#botb').hidden = !host; $('#botb').disabled = v.players.length >= 10;
-  $('#wait2').textContent = host ? "Kamida 2 kishi kerak: do'st chaqiring yoki bot qo'shing" : "Xona egasi o'yinni boshlaydi…";
-  $('#wait2').hidden = host && v.players.length >= 2;
+  $('#wait2').textContent = v.spectator ? 'Tomoshabin rejimi — o‘yinchilarni kutyapsiz. Kartalar qo‘llari maxfiy qoladi.' : v.tournament ? 'Turnir uchrashuvi — faqat belgilangan ikki ishtirokchi o‘ynaydi.' : v.challenge ? 'Challenge — raqibingizni kutyapsiz.' : host ? "Kamida 2 kishi kerak: do'st chaqiring yoki bot qo'shing" : "Xona egasi o'yinni boshlaydi…";
+  $('#wait2').hidden = !v.spectator && host && v.players.length >= 2;
+  $('#go').hidden = v.spectator || !host; $('#botb').hidden = v.spectator || !host || !!v.tournament || !!v.challenge; $('#claim').hidden = v.spectator || $('#claim').hidden;
+  document.querySelector('.rules').hidden = !!v.spectator || !!v.tournament || !!v.challenge;
 }
 
 function renderOver() {
@@ -283,7 +285,9 @@ function renderOver() {
   $('#ovs').textContent = `Raund ochkosi: +${v.gain}${v.rules.match ? ` · maqsad ${v.target}` : ''}`;
   const max = v.rules.match ? v.target : Math.max(1, ...v.players.map(p => p.pts));
   $('#score').innerHTML = [...v.players].sort((a, b) => b.pts - a.pts).map(p => `<div class="bar ${p.id === v.winner ? 'win' : ''}"><i class="fill" style="--p:${Math.min(100, p.pts / max * 100)}%"></i><div class="a" style="background:${pcol(p.id)}">${p.av}</div><div>${esc(p.name)}${p.id === v.winner ? `<span class="g">+${v.gain}</span>` : ''}<small>${p.id === v.winner ? 'kartalarini tugatdi' : p.w ? 'tomosha qildi' : `qo'lida ${p.n} karta · ${v.rest[p.id] || 0} ochko`}</small></div><b>${p.pts}</b></div>`).join('');
-  $('#again').hidden = !host; $('#again').textContent = mw ? 'Yangi match' : 'Keyingi raund'; $('#wait').hidden = host;
+  $('#again').hidden = !host || !!v.tournament || !!v.challenge; $('#again').textContent = mw ? 'Yangi match' : 'Keyingi raund'; $('#wait').hidden = host;
+  if (v.tournament) $('#wait').textContent = 'Turnir natijasi qayd etildi. Keyingi bosqich havolasi Turnir bo‘limida ko‘rinadi.';
+  else if (v.challenge) $('#wait').textContent = 'Challenge yakunlandi. Natijangizni ulashing yoki yangi duel yarating.';
 }
 
 // ======================= ANIMATSIYALAR =======================
@@ -413,7 +417,7 @@ function connect() {
     clearTimeout(connectionTimer);
     if (ws !== socket || dead) return socket.close(1000, 'stale-connection');
     $('#off').hidden = true;
-    socket.send(JSON.stringify({ t: 'hi', tok, name, av, init: TG_INIT }));
+    socket.send(JSON.stringify({ t: 'hi', tok, name, av, init: TG_INIT, watch: watchMode }));
   };
   socket.onmessage = e => {
     if (ws !== socket) return;
@@ -443,7 +447,7 @@ function resetRoom() {
 function home(msg) {
   dead = true; V = null; try { ws && ws.close(1000, 'leave-room'); } catch {} resetRoom(); $('#room').hidden = true; $('#home').hidden = false; $('#tabs').hidden = false; history.replaceState(null, '', '/'); if (TG && TG.BackButton) TG.BackButton.hide(); if (msg) toast(msg);
 }
-function enter(c) { code = c; dead = false; retry = 0; V = null; resetRoom(); history.pushState(null, '', '/xona/' + c); if (TG && TG.BackButton) TG.BackButton.show(); connect(); }
+function enter(c, watch = false) { code = c; watchMode = !!watch; dead = false; retry = 0; V = null; resetRoom(); history.pushState(null, '', '/xona/' + c + (watch ? '?watch=1' : '')); if (TG && TG.BackButton) TG.BackButton.show(); connect(); }
 async function join(c) {
   try { const r = await (await fetch('/api/has/' + c)).json(); if (!r.ok) return toast('Bunday xona topilmadi'); enter(c); } catch { toast("Server bilan aloqa yo'q"); }
 }
@@ -501,19 +505,64 @@ $('#chalr').onchange = e => send({ t: 'rule', chal: e.target.checked });
 $('#match').onchange = e => send({ t: 'rule', match: e.target.checked });
 $('#plist').onclick = e => { const b = e.target.closest('button[data-k]'); if (b) send({ t: 'kick', id: b.dataset.k }); };
 const tgLink = param => BOT ? `https://t.me/${BOT}?startapp=${encodeURIComponent(param)}` : location.origin;
-const link = () => TG && BOT ? tgLink(`r_${code}_${ME}`) : location.origin + '/xona/' + code;
+const link = () => TG && BOT ? tgLink(`r_${code}${profileData?.publicCode ? '_'+profileData.publicCode : ''}`) : location.origin + '/xona/' + code;
 const shareTelegram = (url, text) => TG && TG.openTelegramLink
   ? TG.openTelegramLink('https://t.me/share/url?url=' + encodeURIComponent(url) + '&text=' + encodeURIComponent(text))
   : null;
+async function sharePrepared(kind,payload={}) {
+  if (!TG || typeof TG.shareMessage !== 'function' || !TG.isVersionAtLeast?.('8.0')) return false;
+  try { const d=await postUser('/api/share-message',{kind,...payload}); if(!d.id)return false; TG.shareMessage(d.id,ok=>{if(ok)toast('Telegram orqali ulashildi ✓');else toast('Ulashish bekor qilindi');}); return true; }
+  catch(e) { console.warn('Prepared share unavailable:',e); return false; }
+}
+async function createStoryPng(svgUrl) {
+  const svgResponse=await fetch(svgUrl,{cache:'no-store'});
+  if(!svgResponse.ok)throw new Error('Poster tayyorlanmadi');
+  const svgBlob=await svgResponse.blob(),objectUrl=URL.createObjectURL(svgBlob);
+  try {
+    const img=new Image();
+    await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=()=>reject(new Error('Poster tasvirini o‘qib bo‘lmadi'));img.src=objectUrl;});
+    const canvas=document.createElement('canvas');canvas.width=1080;canvas.height=1920;
+    const context=canvas.getContext('2d');if(!context)throw new Error('Poster canvas mavjud emas');
+    context.drawImage(img,0,0,1080,1920);
+    return await new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(new Error('PNG yaratilmadi')),'image/png'));
+  } finally { URL.revokeObjectURL(objectUrl); }
+}
+async function uploadStoryPng(svgUrl) {
+  if(!TG?.initData)throw new Error('Telegram sessiyasi topilmadi');
+  const png=await createStoryPng(svgUrl);
+  const response=await fetch('/api/story/upload',{method:'POST',headers:{'X-Telegram-Init-Data':TG.initData,'Content-Type':'image/png'},body:png});
+  const data=await response.json().catch(()=>({error:'Poster serverga yuborilmadi'}));
+  if(!response.ok||!data.id)throw new Error(data.error||'Poster yuklanmadi');
+  return new URL(`/api/story/${data.id}.png`,location.origin).toString();
+}
 async function shareResult() {
   const winner = V && V.players && V.players.find(p => p.id === V.winner);
-  const text = winner ? `🏆 ${winner.name} Davra UNO o‘yinida g‘olib bo‘ldi!
-Do‘stlaring bilan sen ham o‘yna.` : 'Davra UNO davrasi yakunlandi. Keyingi o‘yinda ko‘rishamiz!';
-  if (TG && BOT) return shareTelegram(link(), text);
-  if (navigator.share) { try { await navigator.share({ title: 'Davra UNO', text, url: link() }); return; } catch {} }
-  copy();
+  const mine = V && V.players && V.players.find(p => p.id === V.me);
+  const myRank = mine && V?.players ? [...V.players].sort((a,b)=>b.pts-a.pts).findIndex(p=>p.id===mine.id)+1 : 0;
+  const text = winner ? `🏆 ${winner.name} Davra UNO o‘yinida g‘olib bo‘ldi!\nMen ${mine?.name || 'o‘yinchi'} sifatida ${myRank ? `${myRank}-o‘rinni` : 'qatnashuvni'} qayd etdim.\n\nDo‘stlaring bilan sen ham o‘yna.` : 'Davra UNO davrasi yakunlandi. Keyingi o‘yinda ko‘rishamiz!';
+  const destination = TG && BOT ? tgLink('home') : location.origin;
+  if (TG && typeof TG.shareToStory === 'function' && TG.isVersionAtLeast?.('7.8')) {
+    try {
+      const poster = new URL('/api/story', location.origin);
+      poster.searchParams.set('player', mine?.name || 'Davra o‘yinchisi');
+      poster.searchParams.set('winner', winner?.name || 'Davra o‘yinchisi');
+      poster.searchParams.set('result', winner?.id === V?.me ? 'G‘ALABA!' : 'O‘YIN YAKUNLANDI');
+      poster.searchParams.set('rank', String(myRank || 0));
+      poster.searchParams.set('players', String(V?.players?.length || 0));
+      poster.searchParams.set('score', String(mine?.pts || 0));
+      const mediaUrl=await uploadStoryPng(poster.toString());
+      TG.shareToStory(mediaUrl, { text, widget_link: { url: destination, name: 'Davra' } }); return;
+    } catch (e) { console.warn('Story share fallback:', e); }
+  }
+  if (TG && BOT) {
+    const sent=await sharePrepared('result',{player:mine?.name||'O‘yinchi',winner:winner?.name||'Davra o‘yinchisi',rank:myRank||0,players:V?.players?.length||0,score:mine?.pts||0});
+    if(sent)return;shareTelegram(destination,text);return;
+  }
+  if (navigator.share) { try { await navigator.share({ title: 'Davra UNO', text, url: destination }); return; } catch {} }
+  try { await navigator.clipboard.writeText(`${text}\n${destination}`); toast('Natija matni nusxalandi ✓'); } catch { prompt('Natija havolasi:', destination); }
 }
 $('#shareResult').onclick = shareResult;
+
 async function loadLeaderboard() {
   const list = $('#leaderboard-list'); if (!list) return;
   list.innerHTML = '<small>Reyting yuklanmoqda…</small>';
@@ -521,11 +570,12 @@ async function loadLeaderboard() {
     const period = $('#lb-period').value;
     const r = await fetch(`/api/leaderboard?period=${encodeURIComponent(period)}&limit=10`, { cache: 'no-store' });
     const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Reyting yuklanmadi');
-    list.innerHTML = d.rows.length ? d.rows.map((x,i) => `<div class="leader-row"><span class="leader-rank">${['🥇','🥈','🥉'][i] || (i+1)+'.'}</span><span class="leader-name"><b>${esc(x.name || 'O‘yinchi')}</b><small>${x.games} ta o‘yin · ${x.wins} g‘alaba</small></span><strong>${x.wins}</strong></div>`).join('') : '<small>Hali natijalar yo‘q. Birinchi bo‘lib reytingni boshlang!</small>';
+    list.innerHTML = d.rows.length ? d.rows.map((x,i) => { const season=period==='season'; const title=esc(x.name || 'O‘yinchi'); return `<div class="leader-row"><span class="leader-rank">${['🥇','🥈','🥉'][i] || (i+1)+'.'}</span><span class="leader-name"><button class="link leader-profile" data-public-code="${esc(x.publicCode||'')}">${title}</button><small>${season ? `${x.wins||0} mavsum g‘alabasi · ${x.losses||0} mag‘lubiyat` : `${x.games||0} ta o‘yin · ${x.wins||0} g‘alaba`}</small></span><strong>${season ? `${x.rating||1000}` : x.wins||0}</strong></div>`; }).join('') : '<small>Hali natijalar yo‘q. Birinchi bo‘lib reytingni boshlang!</small>';
   } catch { list.innerHTML = '<small>Reytingni hozir yuklab bo‘lmadi.</small>'; }
 }
 $('#lb-refresh').onclick = loadLeaderboard;
 $('#lb-period').onchange = loadLeaderboard;
+$('#leaderboard-list').onclick = e => { const b=e.target.closest('[data-public-code]'); if(b?.dataset.publicCode) openPublicProfile(b.dataset.publicCode); };
 
 // The tab controller lives here (not in a competing module) so its first render cannot race handlers.
 const tabButtons = [...document.querySelectorAll('#tabs [data-tab]')];
@@ -535,6 +585,8 @@ function showTab(tab, haptic = false) {
   const pages = document.querySelector('.pages'); if (pages) pages.scrollTop = 0;
   SS('tab', tab);
   if (tab === 'top') loadLeaderboard();
+  if (tab === 'friends') { loadClubs().catch(e => toast(e.message)); }
+  if (tab === 'tournaments') { loadTournaments().catch(e => toast(e.message)); loadEvents(); }
   if (haptic && TG?.HapticFeedback) { try { TG.HapticFeedback.selectionChanged(); } catch {} }
 }
 tabButtons.forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab, true)));
@@ -542,19 +594,141 @@ let initialTab = SS('tab') || 'play'; if (!tabButtons.some(b => b.dataset.tab ==
 showTab(initialTab);
 // Public rankings are available without requiring a Telegram profile session.
 loadLeaderboard();
+async function userApi(path, options = {}) {
+  if (!TG_INIT) throw new Error('Bu funksiya uchun Telegram ichidan kirish kerak.');
+  const headers = { 'X-Telegram-Init-Data': TG_INIT, ...(options.headers || {}) };
+  if (options.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
+  const response = await fetch(path, { ...options, headers, cache: 'no-store' });
+  const data = await response.json().catch(() => ({ error: 'Server javobi noto‘g‘ri' }));
+  if (!response.ok || data.ok === false) throw new Error(data.error || `Server xatosi: ${response.status}`);
+  return data;
+}
+const postUser = (path, body = {}) => userApi(path, { method: 'POST', body: JSON.stringify(body) });
+const dateText = n => n ? new Date(Number(n)).toLocaleString('uz-UZ', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
 function showSocial(m) {
+  profileData = m;
   $('#profile-name').textContent = m.name || 'Davra o‘yinchisi';
-  $('#profile-handle').textContent = m.username ? '@' + m.username : 'Davra a’zosi';
+  $('#profile-handle').textContent = m.username ? '@' + m.username : `Davra ID: DV-${m.publicCode || '--------'}`;
+  $('#share-profile').hidden = !m.publicCode;
   $('#profile-avatar').textContent = AVS[Number(m.id || ME) % AVS.length];
   $('#p-games').textContent = Number(m.games || 0).toLocaleString('uz-UZ');
   $('#p-wins').textContent = Number(m.wins || 0).toLocaleString('uz-UZ');
   $('#p-refs').textContent = Number(m.refs || 0).toLocaleString('uz-UZ');
-  const c = m.challenge || {progress:0,target:5,label:'Haftalik challenge'};
+  $('#ref-active').textContent = Number(m.refs || 0).toLocaleString('uz-UZ');
+  $('#ref-pending').textContent = Number(m.pendingRefs || 0).toLocaleString('uz-UZ');
+  $('#ref-total').textContent = (Number(m.refs || 0) + Number(m.pendingRefs || 0)).toLocaleString('uz-UZ');
+  const milestones=[[3,60,'📣','3 do‘st'],[5,90,'🤝','5 do‘st'],[10,150,'⭐','10 do‘st'],[25,300,'👑','25 do‘st'],[50,600,'💎','50 do‘st']];
+  $('#ref-milestones').innerHTML=milestones.map(([target,xp,icon,label])=>`<div class="milestone"><span>${icon}</span><div><b>${label}</b><small>${Math.min(Number(m.refs||0),target)}/${target} · +${xp} XP yutug‘i</small><i class="mission-track"><em style="width:${Math.min(100,100*Number(m.refs||0)/target)}%"></em></i></div><strong>${Number(m.refs||0)>=target?'✓':'🔒'}</strong></div>`).join('');
+  $('#refs').textContent = `Tasdiqlangan: ${m.refs || 0} · Kutilmoqda: ${m.pendingRefs || 0}`; $('#refs').hidden = false;
+  $('#profile-rank').textContent = `${m.league || 'Bronze'} · ${Number(m.rating || 1000).toLocaleString('uz-UZ')} reyting`;
+  $('#profile-level').textContent = `LVL ${m.level || 1}`;
+  $('#xp-count').textContent = `${m.levelXp || 0} / 100 XP · Jami ${Number(m.xp || 0).toLocaleString('uz-UZ')}`;
+  $('#xp-fill').style.width = `${Math.min(100, Number(m.levelXp || 0))}%`;
+  $('#streak-line').textContent = `🔥 ${m.streakDays || 0} kunlik faollik seriyasi`;
+  const c = m.challenge || { progress:0,target:5,label:'Haftalik challenge' };
   $('#challenge-label').textContent = c.label || 'Haftalik challenge';
   $('#challenge-count').textContent = `${c.progress || 0}/${c.target || 5}`;
   $('#challenge-fill').style.width = `${Math.min(100, 100*(c.progress||0)/(c.target||5))}%`;
+  $('#notify-toggle').checked = !!m.notifications;
+  const tasks = m.missions || [];
+  $('#daily-missions').innerHTML = tasks.map(t => `<div class="mission-row"><span>${t.icon || '🎯'}</span><div><b>${esc(t.title)}</b><small>${esc(t.detail)} · ${t.progress}/${t.target}</small><i class="mission-track"><em style="width:${Math.min(100,100*t.progress/t.target)}%"></em></i></div><strong>${t.claimed ? '✓' : `+${t.xp} XP`}</strong></div>`).join('') || '<small class="soft">Bugungi vazifalar yo‘q.</small>';
+  const ach = m.achievements || [];
+  $('#achievement-list').innerHTML = ach.length ? ach.map(a => `<div class="achievement"><span>${a.icon || '🏅'}</span><b>${esc(a.title || a.key)}</b><small>${esc(a.detail || '')}</small></div>`).join('') : '<small class="soft">Yangi yutuqlarni UNO o‘ynab oching.</small>';
+  const labels = { frame_default:'Classic ramka',frame_gold:'Gold ramka',frame_legend:'Legend ramka',table_teal:'Teal stol',table_night:'Night stol',table_royal:'Royal stol',card_classic:'Classic karta',card_sunset:'Sunset karta' };
+  applyCosmetics(m.equipped || {});
+  for (const [type, key] of [['frame','frame'],['table','table'],['card','card']]) {
+    const sel = $(`#cos-${type}`), ids = (m.cosmetics || []).filter(id => id.startsWith(type + '_'));
+    sel.innerHTML = ids.map(id => `<option value="${id}">${labels[id] || id}</option>`).join('');
+    sel.value = m.equipped?.[key] || ids[0] || '';
+    sel.disabled = !ids.length;
+  }
+  $('#rivals-list').innerHTML = (m.rivals || []).length ? m.rivals.map(r => `<div class="mini-row"><b>${esc(r.name)}</b><small>${r.played} uchrashuv · ${r.wins} g‘alaba</small></div>`).join('') : '<small class="soft">Bir necha xil do‘st bilan o‘ynaganingizdan keyin raqiblar tarixi paydo bo‘ladi.</small>';
+  if (m.isAdmin) $('#adminOpen').hidden = false;
   loadLeaderboard();
+  loadClubs().catch(() => {});
+  loadTournaments().catch(() => {});
 }
+const labels = { frame_default:'Classic ramka',frame_gold:'Gold ramka',frame_legend:'Legend ramka',table_teal:'Teal stol',table_night:'Night stol',table_royal:'Royal stol',card_classic:'Classic karta',card_sunset:'Sunset karta' };
+function applyCosmetics(equipped={}) { document.body.dataset.frame=equipped.frame||'frame_default'; document.body.dataset.table=equipped.table||'table_teal'; document.body.dataset.card=equipped.card||'card_classic'; }
+async function openPublicProfile(code) {
+  const modal=$('#public-profile'); modal.hidden=false; $('#pp-name').textContent='Yuklanmoqda…'; $('#pp-achievements').innerHTML='';
+  try {
+    const r=await fetch('/api/profile?code='+encodeURIComponent(code),{cache:'no-store'}),d=await r.json(); if(!r.ok||!d.profile)throw new Error(d.error||'Profil topilmadi');
+    const p=d.profile; $('#pp-name').textContent=p.name; $('#pp-id').textContent=p.publicId; $('#pp-league').textContent=`${p.league} · ${Number(p.rating||1000).toLocaleString('uz-UZ')} reyting`; $('#pp-level').textContent=`LVL ${p.level}`; $('#pp-avatar').textContent=AVS[Number(p.xp||0)%AVS.length]; $('#pp-games').textContent=Number(p.games||0).toLocaleString('uz-UZ'); $('#pp-wins').textContent=Number(p.wins||0).toLocaleString('uz-UZ'); $('#pp-xp').textContent=Number(p.xp||0).toLocaleString('uz-UZ');
+    $('#pp-achievements').innerHTML=(p.achievements||[]).map(a=>`<div class="achievement"><span>${a.icon||'🏅'}</span><b>${esc(a.title||'Yutuq')}</b><small>${esc(a.detail||'')}</small></div>`).join('')||'<small class="soft">Hali ochilgan yutuqlar yo‘q.</small>';
+    $('#pp-challenge').hidden=!TG_INIT||p.publicCode===profileData?.publicCode; $('#pp-challenge').onclick=()=>createChallenge(p.publicCode);
+  } catch(e) { $('#pp-name').textContent=e.message; $('#pp-id').textContent=''; $('#pp-league').textContent=''; $('#pp-challenge').hidden=true; }
+}
+$('#pp-close').onclick=()=>$('#public-profile').hidden=true;
+$('#public-profile').onclick=e=>{if(e.target===$('#public-profile'))$('#public-profile').hidden=true;};
+$('#share-profile').onclick=async()=>{if(!profileData?.publicCode)return;const url=tgLink('p_'+profileData.publicCode);const text=`👤 ${profileData.name||'Men'}ning Davra profilini ko‘ring!`;if(TG&&BOT){if(await sharePrepared('profile'))return;shareTelegram(url,text);}else if(navigator.share)navigator.share({title:'Davra profilim',text,url}).catch(()=>{});else {navigator.clipboard?.writeText(url);toast('Profil havolasi nusxalandi');}};
+async function loadClubs() {
+  if (!TG_INIT) return;
+  const box = $('#my-club'); box.innerHTML = '<small class="soft">Klublar yuklanmoqda…</small>';
+  const d = await userApi('/api/clubs'); const c = d.club;
+  if (c) {
+    const owner=c.role==='owner';
+    box.innerHTML = `<div class="club-own"><div><b>🛡 ${esc(c.name)}</b><small>${c.member_count} a’zo · ${c.weeklyGames || 0} haftalik o‘yin</small></div><div class="club-code">${esc(c.invite_code)}</div><div class="social-actions"><button class="btn tiny" id="club-share">Taklifni ulashish</button>${owner ? '<button class="btn tiny danger" id="club-close">Klubni yopish</button>' : '<button class="btn tiny" id="club-leave">Klubdan chiqish</button>'}</div></div><div class="mini-list">${(c.members||[]).map(m=>`<div class="mini-row"><div><b>${esc(m.name)}</b><small>${esc(m.role)} · ${m.rating} reyting</small></div>${owner&&m.role==='member'&&m.publicCode?`<button class="btn tiny danger" data-kick-club="${esc(m.publicCode)}">Chiqarish</button>`:''}</div>`).join('')}</div>`;
+    $('#club-share').onclick=async()=>{const url=tgLink(`g_${c.invite_code}${profileData?.publicCode?'_'+profileData.publicCode:''}`),text=`🛡 ${c.name} klubiga qo‘shiling!`;if(TG&&BOT){const shared=await sharePrepared('club');if(!shared)shareTelegram(url,text);}else if(navigator.share)navigator.share({title:'Davra klubi',text,url}).catch(()=>{});else {navigator.clipboard?.writeText(url);toast('Klub taklif havolasi nusxalandi');}};
+  } else box.innerHTML = '<small class="soft">Siz hali klubga qo‘shilmagansiz.</small>';
+  $('#club-list').innerHTML = (d.popular||[]).map(x=>`<div class="mini-row"><div><b>${esc(x.name)}</b><small>${x.member_count} a’zo · ${x.weekly_wins||0} haftalik g‘alaba · sardor ${esc(x.owner)}</small></div><button class="btn tiny" data-join-club="${esc(x.invite_code)}">Qo‘shilish</button></div>`).join('') || '<small class="soft">Hozircha klublar yo‘q. Birinchi bo‘lib o‘zingiznikini yarating.</small>';
+}
+$('#club-create').onclick = async () => { try { const name=$('#club-name').value.trim(); await postUser('/api/clubs/create',{name}); $('#club-name').value=''; toast('Klub yaratildi ✓'); await loadClubs(); } catch(e) { toast(e.message); } };
+$('#club-join').onclick = async () => { try { const code=$('#club-code').value.trim(); await postUser('/api/clubs/join',{code}); $('#club-code').value=''; toast('Klubga qo‘shildingiz ✓'); await loadClubs(); } catch(e) { toast(e.message); } };
+$('#club-list').onclick = async e => { const b=e.target.closest('[data-join-club]'); if(!b)return; try { await postUser('/api/clubs/join',{code:b.dataset.joinClub}); toast('Klubga qo‘shildingiz ✓'); await loadClubs(); } catch(x) { toast(x.message); } };
+$('#my-club').onclick = async e => {
+  const leave=e.target.closest('#club-leave'), close=e.target.closest('#club-close'), kick=e.target.closest('[data-kick-club]');
+  try {
+    if(leave){await postUser('/api/clubs/leave');toast('Klubdan chiqdingiz');}
+    else if(close){if(!confirm('Klubni butunlay yopishni tasdiqlaysizmi? Bu amalni ortga qaytarib bo‘lmaydi.'))return;await postUser('/api/clubs/close',{});toast('Klub yopildi');}
+    else if(kick){if(!confirm('Ushbu a’zoni klubdan chiqarasizmi?'))return;await postUser('/api/clubs/kick',{publicCode:kick.dataset.kickClub});toast('A’zo chiqarildi');}
+    else return;
+    await loadClubs();
+  } catch(x) { toast(x.message); }
+};
+async function createChallenge(targetCode='') {
+  try {
+    const d = await postUser('/api/challenge/create',{targetCode});
+    $('#challenge-status').textContent = `Challenge tayyor · xona ${d.roomCode} · havola yuborildi`;
+    const shared=await sharePrepared('challenge');if(!shared)shareTelegram(d.link, '⚔️ Men bilan UNO dueliga kir! Kim kuchli ekanini ko‘ramiz.');
+    enter(d.roomCode);
+  } catch(e) { toast(e.message); }
+}
+$('#create-challenge').onclick = createChallenge;
+$('#inline-share').onclick = () => {
+  if (TG?.switchInlineQuery) { try { TG.switchInlineQuery('', ['users','groups','channels']); } catch { toast('Inline ulashish mavjud emas'); } }
+  else toast('Bu imkoniyatni Telegram ichida oching.');
+};
+async function loadTournaments() {
+  if (!TG_INIT) { $('#tournament-list').innerHTML='<small class="soft">Turnirlar Telegram Mini App orqali boshqariladi.</small>'; return; }
+  const d = await userApi('/api/tournaments');
+  $('#tournament-list').innerHTML = (d.tournaments||[]).map(t=>`<div class="tournament-row"><div class="tourney-head"><b>${esc(t.title)}</b><span class="status-pill ${t.status}">${t.status==='open'?'Ro‘yxat ochiq':t.status==='running'?'Davom etmoqda':'Yakunlangan'}</span></div><small>${t.players} / ${t.status==='open'?'16':'16'} ishtirokchi · tashkilotchi ${esc(t.creator)}</small><div class="social-actions">${t.status==='open'&&!t.isJoined?`<button class="btn tiny" data-tour-join="${esc(t.id)}">Qatnashish</button>`:''}${t.isCreator&&t.status==='open'&&[4,8,16].includes(t.players)?`<button class="btn tiny p" data-tour-start="${esc(t.id)}">Boshlash</button>`:''}<button class="btn tiny" data-tour-detail="${esc(t.id)}">Batafsil</button></div></div>`).join('') || '<small class="soft">Hozircha ochiq turnirlar yo‘q. O‘zingiz turnir yarating.</small>';
+}
+async function loadTournamentDetail(id) {
+  const d = await userApi('/api/tournaments?id='+encodeURIComponent(id)), t=d.tournament, box=$('#tournament-detail');
+  box.hidden=false; box.innerHTML=`<div class="social-kicker">TOURNAMENT ${esc(t.id)}</div><div class="leader-head"><b>${esc(t.title)}</b><span class="status-pill ${t.status}">${t.status==='open'?'Ro‘yxat ochiq':t.status==='running'?'Davom etmoqda':'Yakunlangan'}</span></div><p class="note">Tashkilotchi: ${esc(t.creator)} · ${t.players.length} ishtirokchi / 16</p><div class="mini-list">${t.players.map((p,i)=>`<div class="mini-row"><b>${i+1}. ${esc(p.name)}</b><small>${p.eliminated?'Chiqib ketgan':'Faol'} · ${p.rating} reyting</small></div>`).join('')}</div><div class="mini-list">${t.matches.map(m=>`<div class="mini-row"><b>R${m.round} · ${esc(m.p1)} — ${esc(m.p2)}</b><small>${m.winner?`G‘olib: ${esc(m.winner)}`:m.status==='playing'?'O‘yin davom etmoqda':'Kutilmoqda'}</small></div>`).join('')}</div><div class="social-actions">${t.myMatchCode?'<button class="btn p" id="enter-my-match">🎴 Uchrashuvimga kirish</button>':''}${t.status==='open'&&t.isJoined?'<button class="btn" id="share-tourney">Taklif havolasini ulashish</button>':''}${t.status==='open'&&t.isCreator?'<button class="btn danger" id="cancel-tourney">Turnirni bekor qilish</button>':''}<button class="btn" id="close-tourney-detail">Yopish</button></div>`;
+  $('#close-tourney-detail').onclick=()=>box.hidden=true;
+  if(t.myMatchCode)$('#enter-my-match').onclick=()=>enter(t.myMatchCode);
+  if($('#share-tourney'))$('#share-tourney').onclick=async()=>{const url=tgLink(`t_${t.id}${profileData?.publicCode?'_'+profileData.publicCode:''}`),text=`🏆 ${t.title} turniriga qo‘shiling! Davra UNO turniri.`;if(TG&&BOT){const shared=await sharePrepared('tournament',{tournamentId:t.id});if(!shared)shareTelegram(url,text);}else if(navigator.share)navigator.share({title:'Davra turniri',text,url}).catch(()=>{});else {navigator.clipboard?.writeText(url);toast('Turnir havolasi nusxalandi');}};
+  if($('#cancel-tourney'))$('#cancel-tourney').onclick=async()=>{if(!confirm('Turnirni bekor qilasizmi? Barcha ro‘yxatdan o‘tganlar chiqariladi.'))return;try{await postUser('/api/tournaments/cancel',{id:t.id});box.hidden=true;toast('Turnir bekor qilindi');await loadTournaments();}catch(e){toast(e.message);}};
+}
+$('#tournament-create').onclick = async () => { try { const title=$('#tournament-title').value.trim(); const d=await postUser('/api/tournaments/create',{title}); $('#tournament-title').value=''; toast('Turnir yaratildi: '+d.tournament.id); await loadTournaments(); await loadTournamentDetail(d.tournament.id); } catch(e) { toast(e.message); } };
+$('#tournament-refresh').onclick=()=>loadTournaments().catch(e=>toast(e.message));
+$('#tournament-list').onclick=async e=>{
+  const j=e.target.closest('[data-tour-join]'), st=e.target.closest('[data-tour-start]'), dt=e.target.closest('[data-tour-detail]');
+  try {
+    if(j){await postUser('/api/tournaments/join',{id:j.dataset.tourJoin});toast('Turnirga qo‘shildingiz');await loadTournaments();}
+    if(st){const d=await postUser('/api/tournaments/start',{id:st.dataset.tourStart});toast('Turnir boshlandi!');await loadTournaments();const mine=d.matches.find(m=>Number(m.p1)===ME||Number(m.p2)===ME);if(mine)enter(mine.code);else await loadTournamentDetail(st.dataset.tourStart);}
+    if(dt)await loadTournamentDetail(dt.dataset.tourDetail);
+  } catch(x) { toast(x.message); }
+};
+async function loadEvents() {
+  try { const d=await fetch('/api/events',{cache:'no-store'}).then(r=>r.json()); $('#event-list').innerHTML=(d.events||[]).map(x=>`<div class="mini-row"><b>${esc(x.title)}</b><small>${esc(x.description)} · ${dateText(x.starts)}</small></div>`).join('')||'<small class="soft">Hozircha tadbirlar yo‘q.</small>'; } catch { $('#event-list').innerHTML='<small class="soft">Tadbirlar yuklanmadi.</small>'; }
+}
+$('#notify-toggle').onchange = async e => { try { await postUser('/api/notifications',{enabled:e.target.checked}); toast('Bildirishnoma sozlamasi saqlandi'); } catch(x) { e.target.checked=!e.target.checked; toast(x.message); } };
+for (const type of ['frame','table','card']) $(`#cos-${type}`).onchange = async e => { try { await postUser('/api/cosmetics/equip',{id:e.target.value}); toast('Profil bezagi yangilandi'); } catch(x) { toast(x.message); } };
+$('#fullscreen').onclick = async () => { try { if (TG?.requestFullscreen) await TG.requestFullscreen(); else toast('To‘liq ekran Telegram ichida ishlaydi.'); } catch { toast('To‘liq ekran rejimi hozir mavjud emas.'); } };
+$('#add-home').onclick = async () => { try { if (TG?.addToHomeScreen) await TG.addToHomeScreen(); else toast('Bosh ekranga qo‘shish ushbu Telegram versiyasida mavjud emas.'); } catch { toast('Bosh ekranga qo‘shib bo‘lmadi.'); } };
 const copy = async () => { try { await navigator.clipboard.writeText(link()); toast('Havola nusxalandi ✓'); } catch { prompt('Havola:', link()); } };
 $('#cp').onclick = $('#cp2').onclick = copy;
 $('#sh').onclick = () => {
@@ -563,6 +737,7 @@ $('#sh').onclick = () => {
   if (navigator.share) navigator.share({ title: 'Davra', text, url: link() }).catch(() => {});
   else copy();
 };
+$('#watchShare').onclick = () => { const url=TG&&BOT?tgLink(`s_${code}`):location.origin+'/xona/'+code+'?watch=1'; if(TG&&BOT)shareTelegram(url,'👀 Davra UNO o‘yinini tomosha qiling!'); else if(navigator.share)navigator.share({title:'Davra tomoshasi',url}).catch(()=>{});else {navigator.clipboard?.writeText(url);toast('Tomosha havolasi nusxalandi');} };
 $('#bk').onclick = () => home();
 const icon = m => `<svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/>${m ? '<path d="M16 9.5l5 5M21 9.5l-5 5"/>' : '<path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/>'}</svg>`;
 $('#mu').innerHTML = icon(mute); $('#mu').onclick = () => { mute = !mute; LS('mute', mute ? '1' : '0'); $('#mu').innerHTML = icon(mute); if (!mute) sfx.tap(); };
@@ -580,29 +755,64 @@ if (TG?.onEvent) { try { TG.onEvent('activated', () => { if (!dead && (!ws || ws
 addEventListener('online', () => { if (!dead && (!ws || ws.readyState > 1)) connect(); });
 let rz = 0; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (V) { renderSeats(); renderHand(false); } }, 120); });
 
+async function openTournamentInvite(id) {
+  showTab('tournaments');
+  try {
+    let d=await userApi('/api/tournaments?id='+encodeURIComponent(id));
+    if(d.tournament.status==='open'&&!d.tournament.isJoined){
+      await postUser('/api/tournaments/join',{id});
+      toast('Turnirga muvaffaqiyatli qo‘shildingiz!');
+    }
+    await loadTournaments();
+    await loadTournamentDetail(id);
+    const t=(await userApi('/api/tournaments?id='+encodeURIComponent(id))).tournament;
+    if(t.myMatchCode)enter(t.myMatchCode);
+  } catch(e) { toast(e.message||'Turnir havolasi ishlamadi'); await loadTournaments().catch(()=>{}); }
+}
+
 // Telegram Mini App: identity comes from signed initData, never from initDataUnsafe alone.
 fetch('/api/cfg').then(r => r.json()).then(c => { BOT = c.bot || ''; }).catch(() => {});
+let startParam = '';
 if (TG_INIT) {
   document.body.classList.add('tg');
-  $('#nm').hidden = true;
-  $('#avs').hidden = true;
-  $('#invite').hidden = false;
+  $('#nm').hidden = true; $('#avs').hidden = true; $('#invite').hidden = false;
   if (TG.BackButton) TG.BackButton.onClick(() => { if (!dead) home(); });
   $('#invite').onclick = () => {
     if (!BOT || !ME) return toast('Bot sozlanmagan');
-    shareTelegram(tgLink('ref_' + ME), "Davra'ga qo'shiling — do'stlar bilan UNO o'ynang!");
+    if (!profileData?.publicCode) return toast('Taklif havolasi tayyorlanmoqda. Qayta urinib ko‘ring.');
+    const url=tgLink('ref_' + profileData.publicCode),text="Davra'ga qo'shiling — do'stlar bilan UNO o'ynang!";
+    sharePrepared('invite').then(ok=>{if(!ok)shareTelegram(url,text);});
   };
   fetch('/api/me', { method: 'POST', body: TG_INIT })
     .then(r => { if (!r.ok) throw new Error('Telegram auth failed'); return r.json(); })
-    .then(m => { showSocial(m); if (m.refs) { $('#refs').textContent = 'Siz taklif qilganlar: ' + m.refs; $('#refs').hidden = false; } if (m.isAdmin) $('#adminOpen').hidden = false; })
-    .catch(err => { console.warn('Telegram profile could not be loaded:', err); });
-  const startParam = TG_INIT && (TG.initDataUnsafe && TG.initDataUnsafe.start_param) || '';
-    if (startParam === 'admin') location.replace('/admin.html');
-  const roomParam = startParam.match(/^r_([A-Z]{4})(?:_\d+)?$/);
-  if (roomParam) join(roomParam[1]);
+    .then(m => { showSocial(m); })
+    .catch(err => { console.warn('Telegram profile could not be loaded:', err); toast('Profil yuklanmadi. Bot ichidan qayta oching.'); });
+  startParam = TG.initDataUnsafe?.start_param || '';
+  if (startParam === 'admin') location.replace('/admin.html');
+  else if (startParam === 'create') create(false);
+  else if (startParam === 'challenge') showTab('friends');
+  else if (startParam === 'profile') showTab('me');
+  else if (startParam === 'tournaments') showTab('tournaments');
+  else if (startParam === 'clubs') showTab('friends');
+  else if (startParam === 'home') showTab('play');
+  else {
+    const roomParam = startParam.match(/^r_([A-Z]{4})(?:_([A-Z0-9]{8}|\d+))?$/i);
+    const watchParam = startParam.match(/^s_([A-Z]{4})$/);
+    const challengeParam = startParam.match(/^c_([a-f0-9]{8,32})(?:_([A-Z0-9]{8}|\d+))?$/i);
+    const profileParam = startParam.match(/^p_([A-HJ-NP-Z2-9]{8})$/i);
+    const tournamentParam = startParam.match(/^t_([A-Z0-9-]{10})(?:_([A-Z0-9]{8}))?$/i);
+    const clubParam = startParam.match(/^g_([A-Z0-9]{6})(?:_([A-Z0-9]{8}))?$/i);
+    if (profileParam) openPublicProfile(profileParam[1].toUpperCase());
+    else if (tournamentParam) openTournamentInvite(tournamentParam[1].toUpperCase());
+    else if (clubParam) postUser('/api/clubs/join',{code:clubParam[1].toUpperCase()}).then(()=>{showTab('friends');toast('Klubga qo‘shildingiz ✓');loadClubs();}).catch(e=>{showTab('friends');toast(e.message);});
+    else if (roomParam) join(roomParam[1]);
+    else if (watchParam) { watchMode=true; enter(watchParam[1],true); }
+    else if (challengeParam) postUser('/api/challenge/accept',{token:challengeParam[1]}).then(d=>{toast('Challenge qabul qilindi!');enter(d.code);}).catch(e=>{toast(e.message);showTab('friends');});
+  }
 }
 const mm = location.pathname.match(/^\/xona\/([A-Za-z]{4})/);
 if (mm && !(TG && TG.initDataUnsafe && TG.initDataUnsafe.start_param)) {
   $('#cd').value = mm[1].toUpperCase();
-  if (name || TG) join(mm[1].toUpperCase());
+  if (new URLSearchParams(location.search).get('watch')==='1') { watchMode=true; enter(mm[1].toUpperCase(),true); }
+  else if (name || TG) join(mm[1].toUpperCase());
 }

@@ -2,6 +2,7 @@ import { DurableObject } from 'cloudflare:workers';
 import * as G from './game.js';
 import { check, tu } from './tg.js';
 import { onUpdate, api } from './bot.js';
+import { buildStorySvg } from './story.js';
 export { Hub } from './hub.js';
 
 const ALPHABET='ABCDEFGHJKMNPQRSTUVWXYZ';
@@ -16,12 +17,40 @@ const newRoom=async(env,host=0)=>{
   for(let i=0;i<8;i++){const code=gen();if(await room(env,code).make(code,host)){try{await hub(env).trackRoom(code,'uno',host,0,'lobby');}catch{}return code;}}
   return null;
 };
-async function adminAuth(req,env){
+async function userAuth(req,env,maxAge=86400){
   if(!env.BOT_TOKEN)return {error:'Telegram bot sozlanmagan',status:503};
-  const init=req.headers.get('X-Telegram-Init-Data')||'';const auth=await check(init,env.BOT_TOKEN,3600);
-  if(!auth)return {error:'Telegram sessiyasi yaroqsiz yoki eskirgan. Admin panelni bot ichidan qayta oching.',status:401};
-  if(!adminIds(env).includes(String(auth.u.id)))return {error:'Admin huquqi yo‘q',status:403};
-  return {user:tu(auth.u)};
+  const init=req.headers.get('X-Telegram-Init-Data')||'';const auth=await check(init,env.BOT_TOKEN,maxAge);
+  if(!auth)return {error:'Telegram sessiyasi yaroqsiz yoki eskirgan. Ilovani bot ichidan qayta oching.',status:401};
+  const user=tu(auth.u);try{await hub(env).touch(user,auth.sp);if(await hub(env).isBanned(auth.u.id))return {error:'Hisobingiz vaqtincha cheklangan.',status:403};}catch(e){console.error('User auth persistence failed:',e);return {error:'Profil ma’lumotlarini yuklab bo‘lmadi',status:503};}
+  return {user,auth};
+}
+async function adminAuth(req,env){
+  const result=await userAuth(req,env,3600);if(result.error)return result;
+  if(!adminIds(env).includes(String(result.user.id)))return {error:'Admin huquqi yo‘q',status:403};
+  return result;
+}
+const roomInvite=(env,code)=>`https://t.me/${env.BOT_USERNAME}?startapp=${encodeURIComponent(`r_${code}`)}`;
+async function makeTournamentRooms(env,h,matches,tournamentId){
+  const out=[];
+  for(const match of matches){
+    const code=await newRoom(env,match.p1);if(!code)throw new Error('Turnir xonasi yaratilmadi');
+    const tid=match.tournamentId||tournamentId||(await h.tournamentMatch(match.id))?.tournament_id;
+    if(!tid)throw new Error('Turnir uchrashuvi topilmadi');
+    await room(env,code).configureTournament(tid,match.id,match.p1,match.p2);
+    await h.setTournamentRoom(match.id,code);
+    out.push({...match,code,link:roomInvite(env,code)});
+  }
+  return out;
+}
+async function notifyTournamentPlayers(env,h,matches,title){
+  if(!env.BOT_TOKEN||!env.BOT_USERNAME)return;
+  for(const m of matches){
+    for(const id of [m.p1,m.p2]){
+      if(!await h.notificationsEnabled(id))continue;
+      const link=roomInvite(env,m.code);
+      await api(env,'sendMessage',{chat_id:id,text:`🏆 ${title} turniri: navbatdagi uchrashuvingiz tayyor.`,reply_markup:{inline_keyboard:[[{text:'🎴 O‘yinga kirish',url:link}]]}}).catch(()=>{});
+    }
+  }
 }
 const jsonError=(message,status=400)=>Response.json({ok:false,error:message},{status});
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
@@ -41,17 +70,116 @@ export default {
   async fetch(req,env,ctx){
     const u=new URL(req.url),path=u.pathname;
     if(path==='/api/cfg')return Response.json({bot:env.BOT_USERNAME||'',telegram:!!(env.BOT_TOKEN&&env.BOT_USERNAME),games:['uno']});
+    if(path==='/api/story'&&req.method==='GET')return new Response(buildStorySvg(Object.fromEntries(u.searchParams)),{headers:{'content-type':'image/svg+xml; charset=utf-8','cache-control':'public, max-age=60','x-content-type-options':'nosniff'}});
+    if(path==='/api/story/upload'&&req.method==='POST'){
+      const a=await userAuth(req,env);if(a.error)return jsonError(a.error,a.status);
+      if(!(req.headers.get('content-type')||'').toLowerCase().startsWith('image/png'))return jsonError('Faqat PNG poster qabul qilinadi',415);
+      const buffer=await req.arrayBuffer();if(buffer.byteLength>1024*1024)return jsonError('Poster 1 MB dan kichik bo‘lishi kerak',413);
+      const bytes=new Uint8Array(buffer);
+      const signature=[137,80,78,71,13,10,26,10];
+      if(bytes.length<24||!signature.every((v,i)=>bytes[i]===v))return jsonError('PNG fayl formati noto‘g‘ri');
+      const view=new DataView(buffer);
+      if(view.getUint32(16)!==1080||view.getUint32(20)!==1920)return jsonError('Poster o‘lchami 1080 × 1920 bo‘lishi kerak');
+      const saved=await hub(env).saveStoryImage(a.user.id,bytes);return saved.error?jsonError(saved.error,429):Response.json({ok:true,id:saved.id,expiresAt:saved.expires});
+    }
+    const storyPng=path.match(/^\/api\/story\/([A-Z0-9]{20})\.png$/);
+    if(storyPng&&req.method==='GET'){const bytes=await hub(env).storyImage(storyPng[1]);return bytes?new Response(bytes,{headers:{'content-type':'image/png','cache-control':'public, max-age=1200','x-content-type-options':'nosniff','content-disposition':'inline'}}):new Response('Not found',{status:404});}
     if(path==='/api/leaderboard'&&req.method==='GET'){
-      const period=u.searchParams.get('period')==='all'?'all':'week';
+      const requested=u.searchParams.get('period');const period=['all','season'].includes(requested)?requested:'week';
       const game='uno';
       const limit=Math.min(20,Math.max(1,Number(u.searchParams.get('limit')||10)|0));
       return Response.json({ok:true,period,game,rows:await hub(env).leaderboard(period,game,limit)});
     }
     if(path==='/api/me'&&req.method==='POST'){
       if(!env.BOT_TOKEN)return jsonError('Telegram bot sozlanmagan',503);
-      const auth=await check(await req.text(),env.BOT_TOKEN,86400);if(!auth)return jsonError('Telegram tasdiqlashi muvaffaqiyatsiz',401);
-      const user=tu(auth.u);await hub(env).touch(user,auth.sp);const profile=await hub(env).me(auth.u.id);
+      const raw=await req.text(),auth=await check(raw,env.BOT_TOKEN,86400);if(!auth)return jsonError('Telegram tasdiqlashi muvaffaqiyatsiz',401);
+      const user=tu(auth.u);await hub(env).touch(user,auth.sp);if(await hub(env).isBanned(auth.u.id))return jsonError('Hisobingiz vaqtincha cheklangan.',403);
+      const profile=await hub(env).me(auth.u.id);
       return Response.json({...profile,isAdmin:adminIds(env).includes(String(auth.u.id)),maintenance:await hub(env).maintenance()});
+    }
+    if(path==='/api/share-message'&&req.method==='POST'){
+      const a=await userAuth(req,env);if(a.error)return jsonError(a.error,a.status);
+      if(!env.BOT_TOKEN||!env.BOT_USERNAME)return jsonError('Telegram bot sozlanmagan',503);
+      const body=await req.json().catch(()=>({})),profile=await hub(env).me(a.user.id);
+      const safe=(v,max=48)=>String(v??'').replace(/[\u0000-\u001f\u007f]/g,'').trim().slice(0,max);
+      const kind=String(body.kind||'invite');let title='Davra — UNO o‘yinlari',message='🎮 Davra’ga qo‘shiling va do‘stlaringiz bilan UNO o‘ynang!',param='ref_'+profile.publicCode,button='🎮 Davra’ni ochish';
+      if(kind==='profile'){title='Davra profilim';message=`👤 ${safe(profile.name,32)||'Davra o‘yinchisi'}ning Davra profilini ko‘ring!`;param='p_'+profile.publicCode;button='👤 Profilni ko‘rish';}
+      else if(kind==='challenge'){
+        const active=profile.activeChallenge;if(!active||!['open','accepted'].includes(active.status))return jsonError('Ulashish uchun faol challenge topilmadi',404);
+        title='UNO dueliga taklif';message=`⚔️ ${safe(profile.name,32)||'Davra o‘yinchisi'} sizni UNO dueliga chaqiryapti. Qabul qiling va bellashing!`;param=`c_${active.token}_${profile.publicCode}`;button='⚔️ Challenge’ni qabul qilish';
+      }else if(kind==='club'){
+        if(!profile.club?.invite_code)return jsonError('Avval klubga qo‘shiling yoki klub yarating',404);
+        title='Davra klubiga taklif';message=`🛡️ ${safe(profile.club.name,32)||'Davra klubi'} sizni kutmoqda. Klubga qo‘shiling va birga musobaqalashing!`;param=`g_${profile.club.invite_code}_${profile.publicCode}`;button='🛡️ Klubga qo‘shilish';
+      }else if(kind==='tournament'){
+        const tournamentId=String(body.tournamentId||'').toUpperCase();
+        if(!/^[A-Z0-9-]{10}$/.test(tournamentId))return jsonError('Turnir ID noto‘g‘ri');
+        const tournament=await hub(env).tournamentDetail(tournamentId);
+        if(!tournament||tournament.status!=='open')return jsonError('Ulashish uchun ochiq turnir topilmadi',404);
+        title='Davra UNO turniri';message=`🏆 ${safe(tournament.title,36)} turniriga qo‘shiling! Davra’da do‘stlaringiz bilan bellashing.`;param=`t_${tournament.id}_${profile.publicCode}`;button='🏆 Turnirga qo‘shilish';
+      }else if(kind==='result'){
+        const player=safe(body.player,32)||safe(profile.name,32)||'Davra o‘yinchisi',winner=safe(body.winner,32)||'Davra o‘yinchisi',rank=Math.max(0,Math.min(10,Number(body.rank)||0)),players=Math.max(2,Math.min(10,Number(body.players)||2)),score=Math.max(0,Math.min(9999,Number(body.score)||0));
+        title='Davra UNO natijasi';message=`🏆 Davra UNO o‘yini yakunlandi!\nG‘olib: ${winner}\n${player}: ${rank?rank+' / '+players+'-o‘rin':'ishtirokchi'} · ${score} ochko\n\nSen ham davraga qo‘shil!`;param='home';button='🎴 UNO o‘ynash';
+      }else if(kind!=='invite')return jsonError('Ulashish turi noto‘g‘ri');
+      const url=`https://t.me/${env.BOT_USERNAME}?startapp=${encodeURIComponent(param)}`;
+      const result={type:'article',id:`davra-${kind}-${crypto.randomUUID().slice(0,8)}`,title,description:message,input_message_content:{message_text:message},reply_markup:{inline_keyboard:[[{text:button,url}]]}};
+      const saved=await api(env,'savePreparedInlineMessage',{user_id:a.user.id,result,allow_user_chats:true,allow_bot_chats:true,allow_group_chats:true,allow_channel_chats:true});
+      if(!saved?.ok||!saved.result?.id){console.error('savePreparedInlineMessage failed:',saved?.description||'unknown error');return jsonError('Telegram xabarini tayyorlab bo‘lmadi. Oddiy havola orqali ulashib ko‘ring.',502);}
+      return Response.json({ok:true,id:saved.result.id,expiresAt:saved.result.expiration_date});
+    }
+    if(path==='/api/events'&&req.method==='GET')return Response.json({ok:true,events:await hub(env).events(20)});
+    if(path==='/api/profile'&&req.method==='GET'){const code=String(u.searchParams.get('code')||'').toUpperCase();if(!/^[A-HJ-NP-Z2-9]{8}$/.test(code))return jsonError('Davra ID noto‘g‘ri');const profile=await hub(env).publicProfileByCode(code);return profile?Response.json({ok:true,profile}):jsonError('Profil topilmadi',404);}
+    if(path==='/api/clubs'&&req.method==='GET'){
+      const a=await userAuth(req,env);if(a.error)return jsonError(a.error,a.status);const own=await hub(env).clubForUser(a.user.id);if(own?.members)own.members=own.members.map(({id,...m})=>m);return Response.json({ok:true,club:own,popular:await hub(env).clubList(12)});
+    }
+    if(path==='/api/clubs/create'&&req.method==='POST'){
+      const a=await userAuth(req,env);if(a.error)return jsonError(a.error,a.status);const b=await req.json();const result=await hub(env).createClub(a.user.id,b.name);return result.error?jsonError(result.error):Response.json({ok:true,club:result});
+    }
+    if(path==='/api/clubs/join'&&req.method==='POST'){
+      const a=await userAuth(req,env);if(a.error)return jsonError(a.error,a.status);const b=await req.json();const result=await hub(env).joinClub(a.user.id,b.code);return result.error?jsonError(result.error):Response.json({ok:true,club:result});
+    }
+    if(path==='/api/clubs/leave'&&req.method==='POST'){
+      const a=await userAuth(req,env);if(a.error)return jsonError(a.error,a.status);const result=await hub(env).leaveClub(a.user.id);return result.error?jsonError(result.error):Response.json({ok:true});
+    }
+    if(path==='/api/clubs/close'&&req.method==='POST'){
+      const a=await userAuth(req,env);if(a.error)return jsonError(a.error,a.status);const result=await hub(env).closeClub(a.user.id);return result.error?jsonError(result.error,403):Response.json({ok:true});
+    }
+    if(path==='/api/clubs/kick'&&req.method==='POST'){
+      const a=await userAuth(req,env);if(a.error)return jsonError(a.error,a.status);const b=await req.json().catch(()=>({}));const target=await hub(env).userIdByPublicCode(String(b.publicCode||'').toUpperCase());if(!target)return jsonError('A’zo topilmadi',404);const result=await hub(env).kickClubMember(a.user.id,target);return result.error?jsonError(result.error,403):Response.json({ok:true});
+    }
+    if(path==='/api/challenge/create'&&req.method==='POST'){
+      const a=await userAuth(req,env);if(a.error)return jsonError(a.error,a.status);const body=await req.json().catch(()=>({}));let targetId=0;if(body.targetCode){targetId=await hub(env).userIdByPublicCode(String(body.targetCode).toUpperCase());if(!targetId)return jsonError('Raqib profili topilmadi yoki noto‘g‘ri');}if(targetId&&(targetId===a.user.id||!await hub(env).publicProfile(targetId)))return jsonError('Raqib profili topilmadi yoki noto‘g‘ri');const code=await newRoom(env,a.user.id);if(!code)return jsonError('Challenge xonasi yaratilmadi',503);
+      const token=crypto.randomUUID().replace(/-/g,'').slice(0,16);const c=await hub(env).createChallenge(a.user.id,token,code,targetId);await room(env,code).configureChallenge(token,a.user.id,targetId);const ownerProfile=await hub(env).me(a.user.id);
+      return Response.json({ok:true,...c,link:`https://t.me/${env.BOT_USERNAME}?startapp=${encodeURIComponent(`c_${token}_${ownerProfile.publicCode}`)}`});
+    }
+    if(path==='/api/challenge/accept'&&req.method==='POST'){
+      const a=await userAuth(req,env);if(a.error)return jsonError(a.error,a.status);const b=await req.json();const result=await hub(env).acceptChallenge(b.token,a.user.id);if(result.error)return jsonError(result.error,409);
+      if(!await room(env,result.roomCode).has())return jsonError('Challenge xona yopilgan. Yangi challenge yarating.',410);
+      await room(env,result.roomCode).configureChallenge(String(b.token),result.challengerId,result.targetId);return Response.json({ok:true,code:result.roomCode});
+    }
+    if(path==='/api/tournaments'&&req.method==='GET'){
+      const a=await userAuth(req,env);if(a.error)return jsonError(a.error,a.status);
+      const h=hub(env),id=u.searchParams.get('id');
+      if(id){const t=await h.tournamentDetail(id);if(!t)return jsonError('Turnir topilmadi',404);const myMatch=(t.matches||[]).find(m=>m.status==='playing'&&(Number(m.p1)===a.user.id||Number(m.p2)===a.user.id));return Response.json({ok:true,tournament:{id:t.id,title:t.title,creator:t.creator,status:t.status,created:t.created,started:t.started,finished:t.finished,players:t.players.map(p=>({name:p.name,seed:p.seed,eliminated:!!p.eliminated,rating:p.rating})),matches:t.matches.map(m=>({id:m.id,round:m.round,slot:m.slot,p1:m.p1_name||'O‘yinchi',p2:m.p2_name||'O‘yinchi',winner:m.winner_name||null,status:m.status})),isCreator:Number(t.creator_id)===a.user.id,isJoined:t.players.some(p=>Number(p.user_id)===a.user.id),myMatchCode:myMatch?.room_code||null}});}
+      const tournaments=await h.tournamentList(20,a.user.id);return Response.json({ok:true,tournaments:tournaments.map(t=>({id:t.id,title:t.title,creator:t.creator,status:t.status,created:t.created,started:t.started,finished:t.finished,players:t.players,isJoined:!!t.is_joined,isCreator:Number(t.creator_id)===a.user.id}))});
+    }
+    if(path==='/api/tournaments/create'&&req.method==='POST'){
+      const a=await userAuth(req,env);if(a.error)return jsonError(a.error,a.status);const b=await req.json();const result=await hub(env).createTournament(a.user.id,b.title);return result.error?jsonError(result.error):Response.json({ok:true,tournament:result});
+    }
+    if(path==='/api/tournaments/join'&&req.method==='POST'){
+      const a=await userAuth(req,env);if(a.error)return jsonError(a.error,a.status);const b=await req.json();const result=await hub(env).joinTournament(b.id,a.user.id);return result.error?jsonError(result.error):Response.json({ok:true,...result});
+    }
+    if(path==='/api/tournaments/start'&&req.method==='POST'){
+      const a=await userAuth(req,env);if(a.error)return jsonError(a.error,a.status);const b=await req.json();const started=await hub(env).startTournament(b.id,a.user.id);if(started.error)return jsonError(started.error,409);
+      const h=hub(env),matches=await makeTournamentRooms(env,h,started.matches,started.tournamentId),t=await h.tournamentDetail(started.tournamentId);await notifyTournamentPlayers(env,h,matches,t?.title||'Davra');return Response.json({ok:true,tournamentId:started.tournamentId,matches});
+    }
+    if(path==='/api/tournaments/cancel'&&req.method==='POST'){
+      const a=await userAuth(req,env);if(a.error)return jsonError(a.error,a.status);const b=await req.json().catch(()=>({}));const result=await hub(env).cancelTournament(b.id,a.user.id);return result.error?jsonError(result.error,403):Response.json({ok:true});
+    }
+    if(path==='/api/cosmetics/equip'&&req.method==='POST'){
+      const a=await userAuth(req,env);if(a.error)return jsonError(a.error,a.status);const b=await req.json();const result=await hub(env).equip(a.user.id,b.id);return result.error?jsonError(result.error,403):Response.json(result);
+    }
+    if(path==='/api/notifications'&&req.method==='POST'){
+      const a=await userAuth(req,env);if(a.error)return jsonError(a.error,a.status);const b=await req.json();return Response.json({ok:true,enabled:await hub(env).setNotifications(a.user.id,!!b.enabled)});
     }
     if(path==='/api/new'&&req.method==='GET'){
       const mt=await hub(env).maintenance();if(mt.enabled)return jsonError(mt.message||'Texnik tanaffus',503);
@@ -66,11 +194,11 @@ export default {
       if(path==='/api/stats')return Response.json(await hub(env).stats());
       if(path==='/api/setup'){
         if(!env.BOT_TOKEN||!env.BOT_USERNAME)return jsonError('BOT_TOKEN va BOT_USERNAME secretlari kerak',400);
-        const publicCommands=[{command:'start',description:'Davra bosh menyusi'},{command:'games',description:'UNO o‘yini'},{command:'uno',description:'UNO xonasi ochish'},{command:'profile',description:'Profil va statistika'},{command:'leaderboard',description:'Haftalik reyting'},{command:'help',description:'Yordam'}];
+        const publicCommands=[{command:'start',description:'Davra bosh menyusi'},{command:'games',description:'UNO o‘yini'},{command:'uno',description:'UNO xonasi ochish'},{command:'profile',description:'Profil va statistika'},{command:'leaderboard',description:'Haftalik reyting'},{command:'tournaments',description:'UNO turnirlari'},{command:'club',description:'Davra klublari'},{command:'challenge',description:'Do‘st bilan duel'},{command:'events',description:'Davra tadbirlari'},{command:'help',description:'Yordam'}];
         const adminCommands=[...publicCommands,{command:'admin',description:'Administrator paneli'},{command:'stats',description:'Davra statistikasi'},{command:'ban',description:'Foydalanuvchini cheklash'},{command:'unban',description:'Cheklovni olib tashlash'},{command:'announce',description:'E’lon yuborish'},{command:'maintenance',description:'Texnik tanaffusni boshqarish'}];
         const adminScopes=adminIds(env).map(Number).filter(id=>Number.isSafeInteger(id)&&id>0);
         const results=await Promise.all([
-          api(env,'setWebhook',{url:u.origin+'/api/tg',secret_token:env.WEBHOOK_SECRET,allowed_updates:['message','callback_query','my_chat_member']}),
+          api(env,'setWebhook',{url:u.origin+'/api/tg',secret_token:env.WEBHOOK_SECRET,allowed_updates:['message','callback_query','my_chat_member','inline_query']}),
           api(env,'setMyCommands',{commands:publicCommands}),
           ...adminScopes.map(chatId=>api(env,'setMyCommands',{scope:{type:'chat',chat_id:chatId},commands:adminCommands})),
           api(env,'setChatMenuButton',{menu_button:{type:'web_app',text:'Davra',web_app:{url:u.origin}}})
@@ -93,6 +221,10 @@ export default {
         const b=await req.json(),id=Number(b.id);if(!Number.isSafeInteger(id)||id<=0||id===aid||adminIds(env).includes(String(id)))return jsonError('Foydalanuvchi ID noto‘g‘ri');
         await h.setBan(id,!!b.banned,aid);return Response.json({ok:true,banned:await h.isBanned(id)});
       }
+      if(path==='/api/admin/game-settings'&&req.method==='GET')return Response.json({ok:true,settings:await h.gameSettings()});
+      if(path==='/api/admin/game-settings'&&req.method==='POST'){
+        const b=await req.json().catch(()=>({}));const settings=await h.setGameSettings(b,aid);return Response.json({ok:true,settings});
+      }
       if(path==='/api/admin/maintenance'&&req.method==='POST'){
         const b=await req.json();await h.setSetting('maintenance',b.enabled?'1':'0',aid);await h.setSetting('maintenance_message',String(b.message||'Davra tez orada qaytadi.').slice(0,240),aid);
         return Response.json({ok:true,maintenance:await h.maintenance()});
@@ -110,8 +242,16 @@ export default {
         const b=await req.json(),code=String(b.code||'').toUpperCase();if(!/^[A-Z]{4}$/.test(code))return jsonError('Xona kodi noto‘g‘ri');
         let closed=false;
         try{closed=await room(env,code).adminClose();}catch(e){console.error(e);}
-        await h.closeRoom(code);h.log(aid,'room_close',code,'uno');return Response.json({ok:true,closed});
+        await h.closeRoom(code);await h.log(aid,'room_close',code,'uno');return Response.json({ok:true,closed});
       }
+      if(path==='/api/admin/event'&&req.method==='POST'){
+        const b=await req.json(),title=String(b.title||'').trim(),description=String(b.description||'').trim();const starts=Number(b.starts)||Date.now(),ends=Number(b.ends)||starts+7*DAY;if(title.length<3||title.length>64||description.length>240||ends<=starts||ends<Date.now())return jsonError('Nom 3–64, tavsif 240 belgigacha bo‘lsin; tugash vaqti boshlanishdan keyin bo‘lishi kerak');
+        const id=await h.createEvent(title,description,starts,ends,aid);return Response.json({ok:true,id});
+      }
+      if(path==='/api/admin/event'&&req.method==='DELETE'){
+        const id=u.searchParams.get('id');if(!id)return jsonError('Tadbir ID kerak');await h.deactivateEvent(id,aid);return Response.json({ok:true});
+      }
+      if(path==='/api/admin/analytics'&&req.method==='GET'){const [stats,events,tournaments,clubs]=await Promise.all([h.stats(),h.events(20),h.tournamentList(20),h.clubList(20)]);return Response.json({ok:true,stats,events,tournaments,clubs});}
       return jsonError('Admin API topilmadi',404);
     }
     const unoMatch=path.match(/^\/api\/(ws|has)\/([A-Z]{4})$/);
@@ -123,52 +263,118 @@ export default {
 
 class Room extends DurableObject {
   constructor(ctx,env){super(ctx,env);this.env=env;ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping','pong'));ctx.blockConcurrencyWhile(async()=>{this.s=(await ctx.storage.get('s'))||null;});}
-  async make(code,ownerTgId=0){if(this.s)return false;this.s=G.create(code);this.s.ownerTgId=Number(ownerTgId)||0;this.s.exp=Date.now()+DAY;this.s.emptyAt=Date.now()+5*60*1000;await this.save();await this.arm();return true;}
+  async make(code,ownerTgId=0){if(this.s)return false;this.s=G.create(code);try{const settings=await hub(this.env).gameSettings();this.s.rules={...this.s.rules,...settings.defaultRules};this.s.botDifficulty=settings.botDifficulty;}catch(e){console.error('Game defaults unavailable:',e);this.s.botDifficulty='normal';}this.s.ownerTgId=Number(ownerTgId)||0;this.s.exp=Date.now()+DAY;this.s.emptyAt=Date.now()+5*60*1000;await this.save();await this.arm();return true;}
   has(){return !!this.s;}
   save(){return this.ctx.storage.put('s',this.s);}
   online(){const on=new Set();for(const ws of this.ctx.getWebSockets()){const a=ws.deserializeAttachment();if(a?.pid&&ws.readyState===1)on.add(a.pid);}return on;}
-  pub(){if(!this.s)return;const on=this.online();for(const ws of this.ctx.getWebSockets()){const a=ws.deserializeAttachment();if(a?.pid&&ws.readyState===1)try{ws.send(JSON.stringify(G.view(this.s,a.pid,on)));}catch{}}}
+  pub(){if(!this.s)return;const on=this.online();for(const ws of this.ctx.getWebSockets()){const a=ws.deserializeAttachment();if(ws.readyState===1)try{if(a?.watch)ws.send(JSON.stringify(G.view(this.s,'__spectator__',on)));else if(a?.pid)ws.send(JSON.stringify(G.view(this.s,a.pid,on)));}catch{}}}
   fail(ws,message){try{ws.send(JSON.stringify({t:'err',m:message}));}catch{}}
   sched(){const s=this.s;s.botAt=0;if(s.phase!=='play'||!this.online().size)return;const current=G.P(s,G.curId(s));if(current&&current.bot)s.botAt=Date.now()+1100+Math.floor(Math.random()*800);}
   async arm(){const times=[this.s.exp,this.s.botAt,this.s.emptyAt].filter(Boolean);if(times.length)await this.ctx.storage.setAlarm(Math.min(...times));}
   async commit(fn){const s=this.s,prev=s.ev;s.ev=null;const err=fn();if(err){s.ev=prev;return err;}if(s.ev)s.evId++;else s.ev=[];s.seq++;s.exp=Date.now()+DAY;this.sched();await this.save();await this.arm();this.pub();return null;}
   async fetch(req){if(!this.s)return new Response('Xona topilmadi',{status:404});const [client,server]=Object.values(new WebSocketPair());this.ctx.acceptWebSocket(server);return new Response(null,{status:101,webSocket:client});}
-  async webSocketMessage(ws,raw){
-    let m;try{if(typeof raw!=='string'||raw.length>8192)return;m=JSON.parse(raw);}catch{return;}
-    const s=this.s;if(!s||!m||typeof m!=='object')return;const attachment=ws.deserializeAttachment();let pid=attachment?.pid,err=null;const oldPhase=s.phase;
-    if(m.t==='hi'){
-      if(m.init){if(!this.env.BOT_TOKEN){this.fail(ws,'Telegram bot sozlanmagan');return ws.close(4003,'telegram-not-configured');}const auth=await check(String(m.init),this.env.BOT_TOKEN,86400);if(!auth){this.fail(ws,'Telegram ma’lumotini tasdiqlab bo‘lmadi. Ilovani bot ichidan qayta oching.');return ws.close(4003,'bad-telegram-init');}const user=tu(auth.u);m.tok='tg'+auth.u.id;m.name=user.name;if(!G.AV.includes(m.av))m.av=G.AV[auth.u.id%G.AV.length];try{await hub(this.env).touch(user,auth.sp);if(await hub(this.env).isBanned(auth.u.id)){this.fail(ws,'Hisobingiz vaqtincha cheklangan.');return ws.close(4003,'banned');}}catch(e){console.error('Hub auth failed',e);}}
-      if(!m.init&&String(m.tok||'').startsWith('tg')){this.fail(ws,'Telegram sessiyasi tasdiqlanmagan');return ws.close(4003,'unverified-telegram');}
-      if(typeof m.tok!=='string'||m.tok.length<8){this.fail(ws,'O‘yinchi sessiyasi yaroqsiz');return ws.close(4003,'bad-session');}
-      const tok=m.tok.slice(0,60);s.emptyAt=0;let p=s.players.find(x=>x.tok===tok);
-      if(!p){if(s.players.length>=G.MAX_PLAYERS){this.fail(ws,'Xona to‘la (10 kishi)');return ws.close(4001,'full');}let playerName=String(m.name||'').trim().slice(0,14)||'Mehmon',base=playerName,n=2;while(s.players.some(x=>x.name===playerName))playerName=base+' '+n++;p={id:crypto.randomUUID().slice(0,8),tok,name:playerName,av:G.AV.includes(m.av)?m.av:G.AV[0],hand:[],wins:0,pts:0,w:s.phase==='play'};s.players.push(p);}if(s.ownerTgId&&tok==='tg'+s.ownerTgId)s.host=p.id;else if(!s.host)s.host=p.id;
-      for(const other of this.ctx.getWebSockets()){const a=other.deserializeAttachment();if(a?.pid===p.id&&other!==ws)try{other.close(4000,'replaced');}catch{}}
-      ws.serializeAttachment({pid:p.id,tgId:tok.startsWith('tg')?Number(tok.slice(2)):0});pid=p.id;err=await this.commit(()=>null);
-      try{const hp=G.P(s,s.host),hid=hp?.tok?.startsWith('tg')?Number(hp.tok.slice(2)):0;await hub(this.env).trackRoom(s.code,'uno',hid,this.online().size,s.phase);}catch{}
-    }else if(!pid||!G.P(s,pid))return;
-    else{if(attachment?.tgId){try{if(await hub(this.env).isBanned(attachment.tgId)){this.fail(ws,'Hisobingiz vaqtincha cheklangan.');return ws.close(4003,'banned');}}catch{}}const host=pid===s.host,idle=s.phase!=='play';err=await this.commit(()=>{switch(m.t){
-      case 'start':if(host&&idle&&s.players.length>1)G.start(s);return null;
-      case 'rule':if(host&&idle)for(const k of ['stack','chal','match'])if(k in m)s.rules[k]=!!m[k];return null;
-      case 'bot':if(host&&idle)G.addBot(s);return null;
-      case 'kick':{if(!host||!idle||typeof m.id!=='string'||m.id===s.host)return null;const i=s.players.findIndex(x=>x.id===m.id);if(i<0)return null;s.players.splice(i,1);for(const o of this.ctx.getWebSockets()){const a=o.deserializeAttachment();if(a?.pid===m.id)try{o.close(4002,'kicked');}catch{}}return null;}
-      case 'claim':if(s.host!==pid&&!this.online().has(s.host))s.host=pid;return null;
-      case 'play':return G.play(s,pid,m.c|0,m.col,!!m.u);
-      case 'draw':return G.draw(s,pid);
-      case 'pass':return G.pass(s,pid);
-      case 'accept':return G.accept(s,pid);
-      case 'challenge':return G.challenge(s,pid);
-      case 'uno':return G.callUno(s,pid);
-      case 'catch':return G.catchUno(s,pid);
-      case 'skip':{const cur=G.P(s,G.curId(s));if(host&&s.phase==='play'&&cur&&!cur.bot&&!this.online().has(cur.id))G.skip(s);return null;}
-      case 'emo':s.ev=[{k:'emo',p:pid,e:Math.min(5,Math.max(0,m.e|0))}];return null;
-      default:return null;
-    }});}
-    if(err)this.fail(ws,err);
-    if(!err){try{const hp=G.P(s,s.host),hid=hp?.tok?.startsWith('tg')?Number(hp.tok.slice(2)):0;await hub(this.env).trackRoom(s.code,'uno',hid,this.online().size,s.phase);}catch{}}
-    if(!err&&oldPhase!=='over'&&s.phase==='over'){
-      const ids=s.players.map(p=>p.tok).filter(t=>typeof t==='string'&&t.startsWith('tg')).map(t=>Number(t.slice(2))).filter(Number.isFinite);
-      const winner=s.winner?G.P(s,s.winner):null,wid=winner?.tok?.startsWith('tg')?Number(winner.tok.slice(2)):null;
-      if(ids.length)try{await hub(this.env).game(ids,wid);}catch(e){console.error('Hub game counter failed:',e);}
+  async webSocketMessage(ws, raw) {
+    let m; try { if (typeof raw !== 'string' || raw.length > 8192) return; m = JSON.parse(raw); } catch { return; }
+    const s = this.s; if (!s || !m || typeof m !== 'object') return;
+    const attachment = ws.deserializeAttachment(); let pid = attachment?.pid, err = null; const oldPhase = s.phase;
+    if (m.t === 'hi') {
+      let tgId = 0;
+      if (m.init) {
+        if (!this.env.BOT_TOKEN) { this.fail(ws, 'Telegram bot sozlanmagan'); return ws.close(4003, 'telegram-not-configured'); }
+        const auth = await check(String(m.init), this.env.BOT_TOKEN, 86400);
+        if (!auth) { this.fail(ws, 'Telegram ma’lumotini tasdiqlab bo‘lmadi. Ilovani bot ichidan qayta oching.'); return ws.close(4003, 'bad-telegram-init'); }
+        const user = tu(auth.u); tgId = Number(auth.u.id); m.tok = 'tg' + tgId; m.name = user.name;
+        if (!G.AV.includes(m.av)) m.av = G.AV[tgId % G.AV.length];
+        try {
+          await hub(this.env).touch(user, auth.sp);
+          if (await hub(this.env).isBanned(tgId)) { this.fail(ws, 'Hisobingiz vaqtincha cheklangan.'); return ws.close(4003, 'banned'); }
+        } catch (e) { console.error('Hub auth failed', e); }
+      }
+      if (m.watch) {
+        // Spectators receive only the public projection; they never occupy a player slot.
+        ws.serializeAttachment({ watch: true, tgId });
+        try { ws.send(JSON.stringify(G.view(s, '__spectator__', this.online()))); } catch {}
+        return;
+      }
+      if ((s.tournament || s.challenge) && !tgId) { this.fail(ws, 'Bu maxsus xona uchun Telegram orqali kirish kerak.'); return ws.close(4003, 'telegram-required'); }
+      if (s.tournament && !s.tournament.players.includes(tgId)) { this.fail(ws, 'Siz ushbu turnir uchrashuvi ishtirokchisi emassiz.'); return ws.close(4003, 'not-in-tournament'); }
+      if (s.challenge) {
+        const allowed = tgId === s.challenge.challengerId || (s.challenge.targetId && tgId === s.challenge.targetId);
+        if (!allowed) { this.fail(ws, 'Bu challenge shaxsiy taklif orqali ochilgan.'); return ws.close(4003, 'not-in-challenge'); }
+      }
+      if (!m.init && String(m.tok || '').startsWith('tg')) { this.fail(ws, 'Telegram sessiyasi tasdiqlanmagan'); return ws.close(4003, 'unverified-telegram'); }
+      if (typeof m.tok !== 'string' || m.tok.length < 8) { this.fail(ws, 'O‘yinchi sessiyasi yaroqsiz'); return ws.close(4003, 'bad-session'); }
+      const tok = m.tok.slice(0, 60); s.emptyAt = 0; let p = s.players.find(x => x.tok === tok);
+      if (!p) {
+        if (s.players.length >= G.MAX_PLAYERS) { this.fail(ws, 'Xona to‘la (10 kishi)'); return ws.close(4001, 'full'); }
+        let playerName = String(m.name || '').trim().slice(0, 14) || 'Mehmon', base = playerName, n = 2;
+        while (s.players.some(x => x.name === playerName)) playerName = base + ' ' + n++;
+        p = { id: crypto.randomUUID().slice(0, 8), tok, name: playerName, av: G.AV.includes(m.av) ? m.av : G.AV[0], hand: [], wins: 0, pts: 0, w: s.phase === 'play' };
+        s.players.push(p);
+      }
+      if (s.ownerTgId && tok === 'tg' + s.ownerTgId) s.host = p.id; else if (!s.host) s.host = p.id;
+      for (const other of this.ctx.getWebSockets()) {
+        const a = other.deserializeAttachment();
+        if (a?.pid === p.id && other !== ws) try { other.close(4000, 'replaced'); } catch {}
+      }
+      ws.serializeAttachment({ pid: p.id, tgId: tok.startsWith('tg') ? Number(tok.slice(2)) : 0 }); pid = p.id;
+      err = await this.commit(() => null);
+      try { const hp = G.P(s, s.host), hid = hp?.tok?.startsWith('tg') ? Number(hp.tok.slice(2)) : 0; await hub(this.env).trackRoom(s.code, 'uno', hid, this.online().size, s.phase); } catch {}
+      return;
+    }
+    if (attachment?.watch) return;
+    if (!pid || !G.P(s, pid)) return;
+    if (attachment?.tgId) {
+      try { if (await hub(this.env).isBanned(attachment.tgId)) { this.fail(ws, 'Hisobingiz vaqtincha cheklangan.'); return ws.close(4003, 'banned'); } } catch {}
+    }
+    const host = pid === s.host, idle = s.phase !== 'play';
+    err = await this.commit(() => {
+      switch (m.t) {
+        case 'start': if (host && idle && s.players.length > 1 && !(s.tournament && s.phase === 'over') && !(s.challenge && s.phase === 'over')) G.start(s); return null;
+        case 'rule': if (host && idle && !s.tournament && !s.challenge) for (const k of ['stack', 'chal', 'match']) if (k in m) s.rules[k] = !!m[k]; return null;
+        case 'bot': if (host && idle && !s.tournament && !s.challenge) G.addBot(s); return null;
+        case 'kick': {
+          if (!host || !idle || s.tournament || s.challenge || typeof m.id !== 'string' || m.id === s.host) return null;
+          const i = s.players.findIndex(x => x.id === m.id); if (i < 0) return null;
+          s.players.splice(i, 1);
+          for (const o of this.ctx.getWebSockets()) { const a = o.deserializeAttachment(); if (a?.pid === m.id) try { o.close(4002, 'kicked'); } catch {} }
+          return null;
+        }
+        case 'claim': if (!s.tournament && !s.challenge && s.host !== pid && !this.online().has(s.host)) s.host = pid; return null;
+        case 'play': return G.play(s, pid, m.c | 0, m.col, !!m.u);
+        case 'draw': return G.draw(s, pid);
+        case 'pass': return G.pass(s, pid);
+        case 'accept': return G.accept(s, pid);
+        case 'challenge': return G.challenge(s, pid);
+        case 'uno': return G.callUno(s, pid);
+        case 'catch': return G.catchUno(s, pid);
+        case 'skip': { const cur = G.P(s, G.curId(s)); if (host && s.phase === 'play' && cur && !cur.bot && !this.online().has(cur.id)) G.skip(s); return null; }
+        case 'emo': s.ev = [{ k: 'emo', p: pid, e: Math.min(5, Math.max(0, m.e | 0)) }]; return null;
+        default: return null;
+      }
+    });
+    if (err) this.fail(ws, err);
+    if (!err) { try { const hp = G.P(s, s.host), hid = hp?.tok?.startsWith('tg') ? Number(hp.tok.slice(2)) : 0; await hub(this.env).trackRoom(s.code, 'uno', hid, this.online().size, s.phase); } catch {} }
+    if (!err && oldPhase !== 'over' && s.phase === 'over') {
+      const ids = s.players.map(p => p.tok).filter(t => typeof t === 'string' && t.startsWith('tg')).map(t => Number(t.slice(2))).filter(Number.isFinite);
+      const winner = s.winner ? G.P(s, s.winner) : null, wid = winner?.tok?.startsWith('tg') ? Number(winner.tok.slice(2)) : null;
+      if (ids.length) try {
+        const matchKey = `${s.code}:${s.seq}`; const gameResult = await hub(this.env).game(ids, wid, matchKey);
+        for (const [userId, keys] of Object.entries(gameResult.unlocked || {})) for (const key of keys) {
+          const meta = { first_game: 'Birinchi o‘yin', first_win: 'Birinchi g‘alaba', wins_5: 'G‘alaba sari', games_10: 'Faol o‘yinchi', social_5: 'Davraning yuragi' }[key];
+          if (meta && await hub(this.env).notificationsEnabled(Number(userId))) api(this.env, 'sendMessage', { chat_id: Number(userId), text: `🏅 Yangi yutuq ochildi: ${meta}!` }).catch(() => {});
+        }
+        if (s.challenge?.token && wid) await hub(this.env).finishChallenge(s.challenge.token, wid);
+        if (s.tournament?.matchId && wid) {
+          const progression = await hub(this.env).tournamentResult(s.tournament.matchId, wid);
+          if (progression?.nextMatches?.length) {
+            const h=hub(this.env),matches = await makeTournamentRooms(this.env, h, progression.nextMatches, s.tournament.id);
+            const t = await h.tournamentDetail(s.tournament.id); await notifyTournamentPlayers(this.env, h, matches, t?.title || 'Davra');
+          } else if (progression?.champion && await hub(this.env).notificationsEnabled(progression.champion)) {
+            const t=await hub(this.env).tournamentDetail(s.tournament.id);api(this.env, 'sendMessage', { chat_id: progression.champion, text: `👑 Tabriklaymiz! ${t?.title || 'Davra'} turniri chempioni bo‘ldingiz!` }).catch(() => {});
+          }
+        }
+      } catch (e) { console.error('Hub match settlement failed:', e); }
     }
   }
   async markRoomActivity(){if(!this.s)return;try{const online=this.online();const hp=G.P(this.s,this.s.host),hid=hp?.tok?.startsWith('tg')?Number(hp.tok.slice(2)):0;await hub(this.env).trackRoom(this.s.code,'uno',hid,online.size,this.s.phase);}catch(e){console.error('Room activity update failed',e);}}
@@ -176,10 +382,12 @@ class Room extends DurableObject {
   async closeEmptyRoom(){if(!this.s||this.online().size)return false;const code=this.s.code;try{await hub(this.env).closeRoom(code);}catch(e){console.error('Room metadata close failed',e);}for(const ws of this.ctx.getWebSockets()){try{ws.close(4003,'room-empty');}catch{}}await this.ctx.storage.deleteAll();this.s=null;return true;}
   async webSocketClose(ws){try{ws.close();}catch{}this.pub();if(!this.online().size)await this.scheduleEmptyClose();else await this.markRoomActivity();}
   async webSocketError(){this.pub();if(!this.online().size)await this.scheduleEmptyClose();else await this.markRoomActivity();}
+  async configureChallenge(token,challengerId,targetId=0){if(!this.s)return false;this.s.challenge={token:String(token),challengerId:Number(challengerId),targetId:Number(targetId)||0};this.s.rules.match=false;await this.save();return true;}
+  async configureTournament(tournamentId,matchId,p1,p2){if(!this.s)return false;this.s.tournament={id:String(tournamentId),matchId:String(matchId),players:[Number(p1),Number(p2)]};this.s.rules.match=false;await this.save();return true;}
   async adminClose(){if(!this.s)return false;for(const ws of this.ctx.getWebSockets()){try{ws.send(JSON.stringify({t:'err',m:'Admin tomonidan xona yopildi'}));ws.close(4003,'admin-closed');}catch{}}await this.ctx.storage.deleteAll();this.s=null;return true;}
   async alarm(){const s=this.s;if(!s)return;const now=Date.now();
     if(s.emptyAt&&now>=s.emptyAt){if(!this.online().size){await this.closeEmptyRoom();return;}s.emptyAt=0;}
-    if(s.botAt&&now>=s.botAt){s.botAt=0;const current=s.phase==='play'&&this.online().size?G.P(s,G.curId(s)):null;if(current&&current.bot){await this.commit(()=>G.botAct(s,current.id)?null:'bot');return;}}
+    if(s.botAt&&now>=s.botAt){s.botAt=0;const current=s.phase==='play'&&this.online().size?G.P(s,G.curId(s)):null;if(current&&current.bot){await this.commit(()=>G.botAct(s,current.id,s.botDifficulty||'normal')?null:'bot');return;}}
     if(now>=s.exp){if(this.online().size)s.exp=now+DAY/2;else{await this.closeEmptyRoom();return;}}
     await this.save();await this.arm();
   }

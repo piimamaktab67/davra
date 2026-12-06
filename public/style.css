@@ -237,7 +237,7 @@ label.sw input:checked{background:var(--g)}label.sw input:checked::after{transfo
 .join{display:grid;gap:8px}.join label{color:var(--muted);font-size:14px}
 .note{color:var(--muted);font-size:13px;margin:0}.steps{margin:10px 0 0;padding-left:20px;display:grid;gap:6px;color:var(--text)}
 body.tg .tg-off{display:none}
-#tabs{position:fixed;left:14px;right:14px;bottom:calc(12px + env(safe-area-inset-bottom));max-width:420px;margin:0 auto;display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:6px;border-radius:26px;background:#031418ec;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border:1px solid #ffffff24;box-shadow:0 14px 40px #000b;z-index:5}
+#tabs{position:fixed;left:14px;right:14px;bottom:calc(12px + env(safe-area-inset-bottom));max-width:420px;margin:0 auto;display:grid;grid-template-columns:repeat(5,1fr);gap:4px;padding:6px;border-radius:26px;background:#031418ec;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border:1px solid #ffffff24;box-shadow:0 14px 40px #000b;z-index:5}
 #tabs button{display:grid;justify-items:center;gap:3px;padding:8px 2px;border-radius:20px;background:none;color:var(--muted);font-size:12px;font-weight:700}
 #tabs svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 #tabs button.on{background:var(--gold);color:#2b1a00}
@@ -253,3 +253,28 @@ body.tg .tg-off{display:none}
 .leader-filters select{min-height:40px}
 #tabs{width:min(520px,calc(100% - 28px))}
 @media(min-width:760px){.pages{padding-top:28px}.page{width:min(520px,calc(100% - 40px))}.brand #fan{height:128px}.game.uno{min-height:190px}.social-card{padding:20px}}
+
+/* DAVRA 2.0 — social, progress and competition surfaces */
+.social-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:11px}.social-actions .btn{flex:1;min-width:120px}
+.form-row{display:flex;gap:8px;margin-top:10px}.form-row input{min-width:0;flex:1}.form-row .btn{flex:none;padding:11px 14px}
+.soft{display:block;color:var(--muted);font-size:11px;line-height:1.5;margin-top:8px}
+.mini-list{display:grid;gap:7px;margin-top:12px}.mini-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 10px;border-radius:12px;background:#ffffff09;border:1px solid #ffffff0c}.mini-row>div{min-width:0}.mini-row b{display:block;overflow:hidden;text-overflow:ellipsis;font-size:11px}.mini-row small{display:block;color:var(--muted);font-size:9px;margin-top:3px}.btn.tiny{padding:7px 10px;font-size:10px;border-radius:10px;min-height:32px}
+.club-own{display:grid;grid-template-columns:1fr auto;align-items:center;gap:7px;padding:12px;border:1px solid #f6c65d44;background:#f6c65d0b;border-radius:14px;margin-top:12px}.club-own b{display:block;font-size:13px}.club-own small{display:block;color:var(--muted);font-size:9px;margin-top:3px}.club-code{font:900 14px var(--display);letter-spacing:2px;color:var(--gold)}.club-own .btn{grid-column:1/-1}
+.tournament-row{padding:12px 0;border-bottom:1px solid #ffffff13}.tournament-row:last-child{border-bottom:0}.tourney-head{display:flex;justify-content:space-between;align-items:center;gap:10px}.tourney-head b{font-size:13px}.tournament-row>small{display:block;color:var(--muted);font-size:9px;margin:4px 0 8px}.status-pill{font-size:9px;padding:4px 7px;border-radius:20px;background:#ffffff12;color:#d6e2df}.status-pill.open{background:#f6c65d18;color:#f6c65d}.status-pill.running{background:#4ecb9a18;color:#76e2b3}.status-pill.finished{background:#8c9ba022;color:#c7d3d1}
+.achievement-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:12px}.achievement{display:grid;grid-template-columns:30px 1fr;align-items:center;gap:3px 8px;padding:9px;border-radius:12px;background:#ffffff09}.achievement>span{grid-row:span 2;font-size:23px}.achievement b{font-size:10px}.achievement small{font-size:8px;color:var(--muted)}
+.mission-row{display:grid;grid-template-columns:27px 1fr auto;gap:8px;align-items:center;padding:9px;background:#ffffff08;border-radius:12px}.mission-row>span{font-size:19px}.mission-row b{font-size:10px;display:block}.mission-row small{display:block;font-size:9px;color:var(--muted);margin-top:2px}.mission-row>strong{font-size:9px;color:var(--gold)}.mission-track{display:block;height:4px;background:#ffffff14;border-radius:5px;margin-top:6px;overflow:hidden}.mission-track em{display:block;height:100%;background:var(--gold);border-radius:5px}
+.profile-identity{min-width:0;flex:1}.level-pill{padding:7px 9px;background:#f6c65d17;border:1px solid #f6c65d50;border-radius:11px;color:var(--gold);font:900 10px var(--ui);white-space:nowrap}.xp-head{display:flex;justify-content:space-between;margin-top:14px;font-size:10px}.xp-head small{color:var(--gold)}.streak-line{font-size:10px;color:#f6c65d;margin-top:9px}.cosmetic-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}.cosmetic-row label{display:grid;gap:5px;font-size:9px;color:var(--muted)}.cosmetic-row select{width:100%;min-width:0;border:1px solid #ffffff20;border-radius:9px;padding:8px 4px;background:#061a20;color:var(--text);font:700 9px var(--ui)}
+#watchShare{font-size:10px;padding:11px 9px}.page .social-card> b{font-size:14px}
+@media(max-width:390px){#tabs{gap:1px;padding:4px}#tabs button{font-size:10px;padding:7px 1px}.form-row{flex-wrap:wrap}.form-row input{flex-basis:100%}.cosmetic-row{grid-template-columns:1fr}.achievement-grid{grid-template-columns:1fr}}
+@media(min-width:760px){.page{width:min(620px,calc(100% - 40px))}.social-card{padding:20px}.achievement-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+/* DAVRA 2.0 — profile, rewards and share surfaces */
+.leader-profile{display:block;max-width:100%;padding:0;margin:0;text-align:left;color:#fff;font:800 11px var(--ui);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.milestone-list{display:grid;gap:7px;margin:10px 0 13px}.milestone{display:grid;grid-template-columns:24px 1fr auto;align-items:center;gap:8px;padding:9px;border:1px solid #ffffff12;border-radius:12px;background:#ffffff07}.milestone>span{font-size:18px}.milestone b{display:block;font-size:10px}.milestone small{display:block;color:var(--muted);font-size:9px;margin-top:2px}.milestone>strong{font-size:10px;color:var(--gold)}
+.public-profile-panel{text-align:left;max-width:430px}.public-profile-top{display:flex;align-items:center;justify-content:space-between}.public-profile-top .social-kicker{margin:0}.public-profile-panel .profile-avatar{width:58px;height:58px;font-size:29px}.public-profile-panel .profile-head{margin-top:4px}.public-profile-panel .achievement-grid{margin:5px 0 12px}
+body[data-frame="frame_gold"] .profile-avatar{box-shadow:0 0 0 2px #f6c65d,0 0 22px #f6c65d77}
+body[data-frame="frame_legend"] .profile-avatar{box-shadow:0 0 0 3px #d8efff,0 0 0 6px #a66aff,0 0 30px #a66aff99}
+body[data-table="table_night"] #table{filter:saturate(.78) brightness(.84)}
+body[data-table="table_royal"] #table{filter:hue-rotate(18deg) saturate(1.16)}
+body[data-card="card_sunset"] #hand .card{filter:hue-rotate(-24deg) saturate(1.18)}
+@media(min-width:760px){.public-profile-panel{max-width:460px}.milestone-list{grid-template-columns:1fr 1fr}}

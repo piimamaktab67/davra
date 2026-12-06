@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#04191e">
 <title>Davra — do'stlar bilan o'yna</title>
-<meta name="description" content="Davra — do‘stlaring bilan do‘stlaring bilan UNO o‘ynaydigan Telegram platformasi. Xona yarat, havolani ulash va birga o‘yna.">
+<meta name="description" content="Davra — do‘stlaring bilan UNO o‘yna, challenge yubor, klub va turnirlarda bellash, reytingda yuqoriga ko‘taril.">
 <meta property="og:title" content="Davra — UNO do‘stlar bilan">
-<meta property="og:description" content="Xona oching, havolani do'stlarga yuboring va birga o'ynang.">
+<meta property="og:description" content="UNO, challenge, klublar va turnirlar — barchasi Davra’da.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='6' y='2' width='20' height='28' rx='4' fill='%23e0282e' stroke='%23fff' stroke-width='2'/%3E%3Cellipse cx='16' cy='16' rx='6' ry='10' transform='rotate(30 16 16)' fill='%23fff'/%3E%3C/svg%3E">
 <link rel="preload" href="/fonts/lilita.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/manrope.woff2" as="font" type="font/woff2" crossorigin>
@@ -28,37 +28,52 @@
   <h2>Reyting</h2><p>Eng ko‘p yutgan o‘yinchilar.</p>
   <article class="social-card leader-card">
    <div class="leader-head"><b>Peshqadamlar</b><button class="link" id="lb-refresh">Yangilash</button></div>
-   <div class="leader-filters"><select id="lb-period" aria-label="Reyting davri"><option value="week">Haftalik</option><option value="all">Umumiy</option></select></div>
+   <div class="leader-filters"><select id="lb-period" aria-label="Reyting davri"><option value="week">Haftalik</option><option value="all">Umumiy</option><option value="season">Mavsum reytingi</option></select></div>
    <div id="leaderboard-list" class="leaderboard-list"><small>Reyting yuklanmoqda…</small></div>
   </article>
  </section>
- <section class="page" id="pg-friends" aria-label="Do'stlar">
-  <h2>Do‘stlarni chaqiring</h2><p>Havolangiz orqali kirgan har bir do‘st sizning takliflaringizga qo‘shiladi.</p>
-  <button class="btn p" id="invite" hidden>Taklif havolasini yuborish</button>
-  <small id="refs" hidden></small>
-  <p class="note tg-off">Taklif havolasi faqat Telegram ichida ishlaydi. Brauzerda o‘ynasangiz, xona ichidagi «Ulashish» tugmasidan foydalaning.</p>
-  <article class="social-card"><b>Qanday ishlaydi</b><ol class="steps"><li>Havolani do‘stingizga yuboring.</li><li>U havolani bosib, Davra’ga kiradi.</li><li>Takliflar soni profilingizda ko‘rinadi.</li></ol></article>
+ <section class="page" id="pg-friends" aria-label="Do‘stlar va klublar">
+  <h2>Davrani kengaytiring</h2><p>Do‘stlaringizni chaqiring, raqib toping va jamoa tuzing.</p>
+  <article class="social-card"><div class="social-kicker">VIRAL CHALLENGE</div><b>Do‘stingni UNO dueliga chaqir</b><p class="note">Maxsus xona ochiladi. Havolani yuboring — birinchi qabul qilgan do‘stingiz raqib bo‘ladi.</p><div class="social-actions"><button class="btn p" id="create-challenge">⚔️ Challenge yaratish</button><button class="btn" id="inline-share">↗ Chatda ulashish</button></div><small id="challenge-status" class="soft"></small></article>
+  <article class="social-card"><div class="social-kicker">REFERRAL</div><b>Do‘stlaringizni Davra’ga taklif qiling</b><p class="note">Mukofot faqat do‘stingiz ro‘yxatdan o‘tib, haqiqiy o‘yinini yakunlagach hisoblanadi. Har bir bosqichda yangi XP yutug‘i ochiladi.</p><div class="profile-stats"><div><b id="ref-active">0</b><small>Faol taklif</small></div><div><b id="ref-pending">0</b><small>Kutilmoqda</small></div><div><b id="ref-total">0</b><small>Jami</small></div></div><div id="ref-milestones" class="milestone-list"></div><button class="btn p" id="invite" hidden>Taklif havolasini yuborish ↗</button><small id="refs" hidden></small></article>
+  <article class="social-card"><div class="social-kicker">RIVALS</div><b>Doimiy raqiblaringiz</b><div id="rivals-list" class="mini-list"><small class="soft">Telegram profilingiz yuklangach ko‘rinadi.</small></div></article>
+  <article class="social-card"><div class="social-kicker">DAVRA CLUBS</div><b>Klublar</b><p class="note">30 nafargacha o‘yinchi bilan o‘z jamoangizni tuzing.</p><div class="form-row"><input id="club-name" maxlength="24" placeholder="Klub nomi (kamida 3 belgi)"><button class="btn p" id="club-create">Yaratish</button></div><div class="form-row"><input id="club-code" maxlength="6" placeholder="Klub kodi"><button class="btn" id="club-join">Qo‘shilish</button></div><div id="my-club"></div><div id="club-list" class="mini-list"></div></article>
+  <p class="note tg-off">Klub, challenge va shaxsiy statistika funksiyalari Telegram Mini App orqali ishlaydi.</p>
+ </section>
+ <section class="page" id="pg-tournaments" aria-label="Turnirlar">
+  <h2>Turnirlar</h2><p>Do‘stlaringiz bilan UNO musobaqasini tashkil qiling.</p>
+  <article class="social-card"><div class="social-kicker">CREATE TOURNAMENT</div><b>Yangi turnir</b><p class="note">4, 8 yoki 16 ishtirokchi. Yagona mag‘lubiyat — musobaqadan chiqish.</p><div class="form-row"><input id="tournament-title" maxlength="36" placeholder="Turnir nomi"><button class="btn p" id="tournament-create">Yaratish</button></div></article>
+  <article class="social-card"><div class="leader-head"><b>Turnirlar ro‘yxati</b><button class="link" id="tournament-refresh">Yangilash</button></div><div id="tournament-list" class="mini-list"><small class="soft">Yuklanmoqda…</small></div></article>
+  <article class="social-card"><div class="social-kicker">DAVRA EVENTS</div><b>Platforma tadbirlari</b><div id="event-list" class="mini-list"><small class="soft">Hozircha tadbirlar yo‘q.</small></div></article>
+  <article id="tournament-detail" class="social-card" hidden></article>
  </section>
  <section class="page" id="pg-me" aria-label="Profil">
   <h2>Profil</h2>
   <article class="social-card profile-card">
-   <div class="profile-head"><div class="profile-avatar" id="profile-avatar">🎮</div><div><b id="profile-name">O‘yinchi</b><small id="profile-handle">Davra a’zosi</small></div></div>
-   <div class="profile-stats"><div><b id="p-games">0</b><small>O‘yinlar</small></div><div><b id="p-wins">0</b><small>G‘alabalar</small></div><div><b id="p-refs">0</b><small>Takliflar</small></div></div>
-   <div class="challenge-head"><b id="challenge-label">Haftalik challenge</b><small id="challenge-count">0/5</small></div><div class="challenge-track"><i id="challenge-fill"></i></div>
+   <div class="profile-head"><div class="profile-avatar" id="profile-avatar">🎮</div><div class="profile-identity"><b id="profile-name">O‘yinchi</b><small id="profile-handle">Davra a’zosi</small><small id="profile-rank">Bronze · 1000 reyting</small></div><div class="level-pill" id="profile-level">LVL 1</div></div>
+   <div class="xp-head"><b>Tajriba</b><small id="xp-count">0 / 100 XP</small></div><div class="challenge-track"><i id="xp-fill"></i></div>
+   <div class="profile-stats"><div><b id="p-games">0</b><small>O‘yinlar</small></div><div><b id="p-wins">0</b><small>G‘alabalar</small></div><div><b id="p-refs">0</b><small>Faol taklif</small></div></div><button class="btn" id="share-profile" hidden>👤 Profilimni ulashish ↗</button>
+   <div class="challenge-head"><b id="challenge-label">Haftalik challenge</b><small id="challenge-count">0/5</small></div><div class="challenge-track"><i id="challenge-fill"></i></div><div class="streak-line" id="streak-line">🔥 0 kunlik faollik seriyasi</div>
   </article>
-  <p class="note tg-off">Statistika Telegram orqali kirganingizda saqlanadi.</p>
-  <button class="btn" id="adminOpen" hidden>Admin panel</button>
-  <button class="btn" id="rl0">O‘yin qoidalari</button>
+  <article class="social-card"><div class="social-kicker">DAILY MISSIONS</div><b>Bugungi vazifalar</b><div id="daily-missions" class="mini-list"><small class="soft">Vazifalarni ko‘rish uchun Telegram orqali kiring.</small></div></article>
+  <article class="social-card"><div class="social-kicker">ACHIEVEMENTS</div><b>Yutuqlar</b><div id="achievement-list" class="achievement-grid"><small class="soft">Hali yutuqlar yo‘q.</small></div></article>
+  <article class="social-card"><div class="social-kicker">COLLECTION</div><b>Profil bezaklari</b><p class="note">O‘yin orqali ochilgan kosmetik bezaklarni tanlang.</p><div class="cosmetic-row"><label>Ramka<select id="cos-frame"></select></label><label>Stol<select id="cos-table"></select></label><label>Karta<select id="cos-card"></select></label></div></article>
+  <article class="social-card"><div class="social-kicker">SETTINGS</div><b>Ilova sozlamalari</b><label class="sw"><span>O‘yin va turnir bildirishnomalari<small>Faqat muhim taklif va natijalar</small></span><input type="checkbox" id="notify-toggle"></label><div class="social-actions"><button class="btn" id="fullscreen">⛶ To‘liq ekran</button><button class="btn" id="add-home">＋ Bosh ekranga</button></div></article>
+  <p class="note tg-off">Statistika va yutuqlar Telegram orqali tasdiqlangan profilingizga saqlanadi.</p>
+  <button class="btn" id="adminOpen" hidden>Admin panel</button><button class="btn" id="rl0">O‘yin qoidalari</button>
  </section>
 </div>
 <nav id="tabs" aria-label="Bo'limlar">
  <button data-tab="play"><svg viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></svg>O‘yna</button>
  <button data-tab="top"><svg viewBox="0 0 24 24"><path d="M6 20v-9M12 20V5M18 20v-6"/></svg>Reyting</button>
  <button data-tab="friends"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3.3 2.8-5 5.5-5s4.9 1.7 5.5 5M16 5.2a3.2 3.2 0 0 1 0 5.6M17.5 14.3c1.7.5 3 2 3.5 4.7"/></svg>Do‘stlar</button>
+ <button data-tab="tournaments"><svg viewBox="0 0 24 24"><path d="M8 4h8v5a4 4 0 0 1-8 0V4zM12 13v5m-4 2h8M8 6H4v2a4 4 0 0 0 4 4m8-6h4v2a4 4 0 0 1-4 4"/></svg>Turnir</button>
  <button data-tab="me"><svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c.8-4 3.5-6 7-6s6.2 2 7 6"/></svg>Profil</button>
 </nav>
 
 </main>
+
+<div id="public-profile" class="ov" hidden><div class="pan public-profile-panel"><div class="public-profile-top"><span class="social-kicker">DAVRA IDENTITY</span><button class="link" id="pp-close">Yopish ✕</button></div><div class="profile-head"><div class="profile-avatar" id="pp-avatar">🎮</div><div class="profile-identity"><b id="pp-name">Davra o‘yinchisi</b><small id="pp-id">DV-00000000</small><small id="pp-league">Bronze · 1000 reyting</small></div><div class="level-pill" id="pp-level">LVL 1</div></div><div class="profile-stats"><div><b id="pp-games">0</b><small>O‘yinlar</small></div><div><b id="pp-wins">0</b><small>G‘alabalar</small></div><div><b id="pp-xp">0</b><small>XP</small></div></div><div class="achievement-grid" id="pp-achievements"></div><button class="btn p" id="pp-challenge">⚔️ Challenge yuborish</button></div></div>
 
 <div id="room" hidden>
   <div id="stage"><div id="table" class="lob">
@@ -89,7 +104,7 @@
   <div id="lobby" class="ov"><div class="pan">
     <div><h2>Xona kodi</h2><div class="sub">Do'stlaringizga yuboring</div></div>
     <div id="codes"></div>
-    <div class="row"><button class="btn p" id="sh" style="flex:1">Ulashish</button><button class="btn" id="cp2">Nusxalash</button></div>
+    <div class="row"><button class="btn p" id="sh" style="flex:1">Ulashish</button><button class="btn" id="watchShare">Tomosha havolasi</button><button class="btn" id="cp2">Nusxalash</button></div>
     <div id="plist"></div>
     <div class="row"><button class="btn" id="botb" style="flex:1">+ Bot qo'shish</button><button class="btn" id="claim" hidden style="flex:1">Xona egasi bo'lish</button></div>
     <div class="rules">

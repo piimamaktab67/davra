@@ -188,35 +188,41 @@ export const skip = s => {
 
 // ---------- Bot ----------
 // Bitta chaqiruv — bitta harakat. true qaytarsa, harakat qilindi.
-export const botAct = (s, pid) => {
+export const botAct = (s, pid, difficulty = 'normal') => {
   const g = s.g, p = P(s, pid);
   if (!g || s.phase !== 'play' || !p || curId(s) !== pid) return false;
-  if (g.uno && g.uno.p !== pid && rnd(100) < 60) return !catchUno(s, pid);
-  if (g.chal) return !(rnd(100) < 25 ? challenge(s, pid) : accept(s, pid));
+  const level = ['easy', 'hard'].includes(difficulty) ? difficulty : 'normal';
+  if (g.uno && g.uno.p !== pid && rnd(100) < (level === 'easy' ? 25 : level === 'hard' ? 85 : 60)) return !catchUno(s, pid);
+  if (g.chal) return !(rnd(100) < (level === 'easy' ? 10 : level === 'hard' ? 42 : 25) ? challenge(s, pid) : accept(s, pid));
   const can = playable(s, pid);
   if (!can.length) return !(g.drew != null ? pass(s, pid) : draw(s, pid));
   const hand = p.hand, nxt = P(s, g.order[nx(g)]), cnt = { r: 0, y: 0, g: 0, b: 0 };
   for (const h of hand) { const c = info(h); if (c.c !== 'w') cnt[c.c]++; }
   const hasColor = hand.some(h => info(h).c === g.color);
+  const best = Object.keys(cnt).reduce((a, b) => cnt[b] > cnt[a] ? b : a);
+  const col = cnt[best] ? best : C[rnd(4)];
+  if (level === 'easy') {
+    const id = can[rnd(can.length)];
+    return !play(s, pid, id, col, rnd(100) < 70);
+  }
   const score = id => {
-    const c = info(id); let v = rnd(6);
-    if (c.c === 'w') v += hand.length <= 2 ? 6 : -22;
-    else v += cnt[c.c] * 2 + pts(id) / 10;
-    if ('sdrf'.includes(c.v)) v += nxt.hand.length <= 2 ? 28 : 6;
-    if (c.v === 'f' && hasColor) v -= 12;                  // e'tirozga tushib qolish xavfi
+    const c = info(id); let v = level === 'hard' ? 0 : rnd(6);
+    if (c.c === 'w') v += hand.length <= 2 ? (level === 'hard' ? 14 : 6) : (level === 'hard' ? -34 : -22);
+    else v += cnt[c.c] * (level === 'hard' ? 3 : 2) + pts(id) / 10;
+    if ('sdrf'.includes(c.v)) v += nxt.hand.length <= 2 ? (level === 'hard' ? 42 : 28) : (level === 'hard' ? 10 : 6);
+    if (c.v === 'f' && hasColor) v -= level === 'hard' ? 24 : 12;
+    if (level === 'hard' && c.c !== 'w' && cnt[c.c] === 1 && hand.length > 3) v -= 4;
     return v;
   };
   const id = can.reduce((a, b) => score(b) > score(a) ? b : a);
-  const best = Object.keys(cnt).reduce((a, b) => cnt[b] > cnt[a] ? b : a);
-  const col = cnt[best] ? best : C[rnd(4)];
-  return !play(s, pid, id, col, rnd(100) < 88);
+  return !play(s, pid, id, col, level === 'hard' || rnd(100) < 88);
 };
 
 // ---------- Har bir o'yinchiga ko'rinadigan holat ----------
 export const view = (s, pid, online) => {
   const g = s.g, me = P(s, pid), live = g && s.phase !== 'lobby';
   const out = {
-    t: 'st', code: s.code, phase: s.phase, host: s.host, rules: s.rules, me: pid, seq: s.seq, evId: s.evId, ev: s.ev,
+    t: 'st', code: s.code, phase: s.phase, host: s.host, rules: s.rules, me: pid, spectator: pid === '__spectator__', tournament: !!s.tournament, challenge: !!s.challenge, seq: s.seq, evId: s.evId, ev: s.ev,
     winner: s.winner, gain: s.gain, mw: s.matchWinner, target: TARGET,
     players: s.players.map(p => ({ id: p.id, name: p.name, av: p.av, n: p.hand.length, wins: p.wins, pts: p.pts, on: !!p.bot || online.has(p.id), bot: !!p.bot, w: !!p.w })),
     hand: me ? me.hand : [],
