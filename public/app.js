@@ -431,7 +431,7 @@ async function join(c) {
 }
 async function create(solo) {
   if (!prof()) return;
-  try { autoSolo = solo; enter((await (await fetch('/api/new')).json()).code); } catch { autoSolo = false; toast("Server bilan aloqa yo'q"); }
+  try { autoSolo = solo; const r = await fetch('/api/new'); const j = await r.json(); if (!r.ok || !j.code) throw new Error(j.error || 'Xona yaratilmadi'); enter(j.code); } catch (e) { autoSolo = false; toast(e.message || "Server bilan aloqa yo'q"); }
 }
 function prof() {
   if (TG) return true;
@@ -446,6 +446,8 @@ $('#avs').innerHTML = AVS.map(a => `<button data-a="${a}" class="${a === av ? 'o
 $('#avs').onclick = e => { const b = e.target.closest('button'); if (!b) return; av = b.dataset.a; [...$('#avs').children].forEach(x => x.classList.toggle('on', x === b)); sfx.tap(); };
 $('#nm').value = name;
 $('#mk').onclick = () => { AC(); create(false); };
+$('#domino-open').onclick = () => { if (!prof()) return; location.href = '/domino.html'; };
+$('#adminOpen').onclick = () => { location.href = '/admin.html'; };
 $('#solo').onclick = () => { AC(); create(true); };
 $('#jn').onclick = () => { AC(); const c = $('#cd').value.trim().toUpperCase(); if (!prof()) return; if (c.length !== 4) return toast('4 harfli kodni yozing'); join(c); };
 $('#cd').onkeydown = e => { if (e.key === 'Enter') $('#jn').click(); };
@@ -486,6 +488,41 @@ const link = () => TG && BOT ? tgLink(`r_${code}_${ME}`) : location.origin + '/x
 const shareTelegram = (url, text) => TG && TG.openTelegramLink
   ? TG.openTelegramLink('https://t.me/share/url?url=' + encodeURIComponent(url) + '&text=' + encodeURIComponent(text))
   : null;
+async function shareResult() {
+  const winner = V && V.players && V.players.find(p => p.id === V.winner);
+  const text = winner ? `🏆 ${winner.name} Davra UNO o‘yinida g‘olib bo‘ldi!
+Do‘stlaring bilan sen ham o‘yna.` : 'Davra UNO davrasi yakunlandi. Keyingi o‘yinda ko‘rishamiz!';
+  if (TG && BOT) return shareTelegram(link(), text);
+  if (navigator.share) { try { await navigator.share({ title: 'Davra UNO', text, url: link() }); return; } catch {} }
+  copy();
+}
+$('#shareResult').onclick = shareResult;
+async function loadLeaderboard() {
+  const list = $('#leaderboard-list'); if (!list) return;
+  list.innerHTML = '<small>Reyting yuklanmoqda…</small>';
+  try {
+    const game = $('#lb-game').value, period = $('#lb-period').value;
+    const r = await fetch(`/api/leaderboard?game=${encodeURIComponent(game)}&period=${encodeURIComponent(period)}&limit=5`);
+    const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Reyting yuklanmadi');
+    list.innerHTML = d.rows.length ? d.rows.map((x,i) => `<div class="leader-row"><span class="leader-rank">${['🥇','🥈','🥉'][i] || (i+1)+'.'}</span><span class="leader-name"><b>${esc(x.name || 'O‘yinchi')}</b><small>${x.games} ta o‘yin · ${x.wins} g‘alaba</small></span><strong>${x.wins}</strong></div>`).join('') : '<small>Hali natijalar yo‘q. Birinchi bo‘lib reytingni boshlang!</small>';
+  } catch { list.innerHTML = '<small>Reytingni hozir yuklab bo‘lmadi.</small>'; }
+}
+$('#lb-refresh').onclick = loadLeaderboard;
+$('#lb-game').onchange = loadLeaderboard; $('#lb-period').onchange = loadLeaderboard;
+function showSocial(m) {
+  $('#social').hidden = false;
+  $('#profile-name').textContent = m.name || 'Davra o‘yinchisi';
+  $('#profile-handle').textContent = m.username ? '@' + m.username : 'Davra a’zosi';
+  $('#profile-avatar').textContent = AVS[Number(m.id || ME) % AVS.length];
+  $('#p-games').textContent = Number(m.games || 0).toLocaleString('uz-UZ');
+  $('#p-wins').textContent = Number(m.wins || 0).toLocaleString('uz-UZ');
+  $('#p-refs').textContent = Number(m.refs || 0).toLocaleString('uz-UZ');
+  const c = m.challenge || {progress:0,target:5,label:'Haftalik challenge'};
+  $('#challenge-label').textContent = c.label || 'Haftalik challenge';
+  $('#challenge-count').textContent = `${c.progress || 0}/${c.target || 5}`;
+  $('#challenge-fill').style.width = `${Math.min(100, 100*(c.progress||0)/(c.target||5))}%`;
+  loadLeaderboard();
+}
 const copy = async () => { try { await navigator.clipboard.writeText(link()); toast('Havola nusxalandi ✓'); } catch { prompt('Havola:', link()); } };
 $('#cp').onclick = $('#cp2').onclick = copy;
 $('#sh').onclick = () => {
@@ -519,13 +556,16 @@ if (TG) {
   if (TG.BackButton) TG.BackButton.onClick(() => { if (!dead) home(); });
   $('#invite').onclick = () => {
     if (!BOT || !ME) return toast('Bot sozlanmagan');
-    shareTelegram(tgLink('ref_' + ME), "Davra'ga qo'shiling — do'stlar bilan UNO o'ynang!");
+    shareTelegram(tgLink('ref_' + ME), "Davra'ga qo'shiling — do'stlar bilan UNO va DOMINO o'ynang!");
   };
   fetch('/api/me', { method: 'POST', body: TG.initData })
     .then(r => { if (!r.ok) throw new Error('Telegram auth failed'); return r.json(); })
-    .then(m => { if (m.refs) { $('#refs').textContent = 'Siz taklif qilganlar: ' + m.refs; $('#refs').hidden = false; } })
+    .then(m => { showSocial(m); if (m.refs) { $('#refs').textContent = 'Siz taklif qilganlar: ' + m.refs; $('#refs').hidden = false; } if (m.isAdmin) $('#adminOpen').hidden = false; })
     .catch(() => {});
   const startParam = (TG.initDataUnsafe && TG.initDataUnsafe.start_param) || '';
+  const dominoParam = startParam.match(/^d_([A-Z]{4})(?:_\d+)?$/);
+  if (dominoParam) location.replace('/domino.html?room=' + dominoParam[1]);
+  if (startParam === 'admin') location.replace('/admin.html');
   const roomParam = startParam.match(/^r_([A-Z]{4})(?:_\d+)?$/);
   if (roomParam) join(roomParam[1]);
 }

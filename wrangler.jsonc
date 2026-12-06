@@ -18,6 +18,10 @@
       {
         "name": "HUB",
         "class_name": "Hub"
+      },
+      {
+        "name": "DOMINO",
+        "class_name": "DominoRoom"
       }
     ]
   },
@@ -42,8 +46,14 @@
           "to": "RoomSQLite"
         }
       ]
+    },
+    {
+      "tag": "v4",
+      "new_sqlite_classes": [
+        "DominoRoom"
+      ]
     }
   ],
-  "workers_dev": false,
+  "workers_dev": true,
   "preview_urls": false
 }

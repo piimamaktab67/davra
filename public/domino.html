@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#061b19"><title>Davra — DOMINO</title>
+<meta name="description" content="Do‘stlaringiz bilan onlayn domino o‘ynang.">
+<link rel="preload" href="/fonts/manrope.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/domino.css">
+</head>
+<body>
+<div class="ambient"></div>
+<header class="top"><a href="/" class="brand"><span class="brandmark">D</span><span>Davra</span></a><span class="game-tag">DOMINO <i>● LIVE</i></span></header>
+<main id="home" class="wrap">
+  <section class="hero"><div class="eyebrow">DO‘STLARING BILAN ONLAYN</div><h1>DOMINO<span>.</span></h1><p>Birga o‘yna. To‘g‘ri yur. Davrani yut.</p>
+    <div class="preview"><div class="domino big"><span>•••</span><b></b><span>••</span></div><div class="domino tilted"><span>••</span><b></b><span>•</span></div><div class="domino gold"><span>••••</span><b></b><span>••••</span></div></div>
+  </section>
+  <section class="panel create-panel"><div class="panel-head"><span class="eyebrow">YANGI DAVRA</span><span class="pill">2–4 O‘YINCHI</span></div><div id="identity"><input id="name" maxlength="16" placeholder="Ismingiz" autocomplete="off"><div class="avatars" id="avatars"></div></div><button id="create" class="primary">XONA YARATISH <span>↗</span></button><div class="or"><span>YOKI KOD BILAN KIRING</span></div><div class="join"><input id="code" maxlength="4" placeholder="ABCD" autocomplete="off"><button id="join">KIRISH</button></div><p class="hint">Double-six · har biriga 7 domino · blok holatida eng kam ochko g‘olib.</p>
+  </section>
+</main>
+<section id="game" class="wrap" hidden>
+  <div class="gamebar"><button id="back" class="icon-btn">←</button><div><b id="room-code">----</b><small>DOMINO XONASI</small></div><button id="share" class="share">ULASHISH ↗</button></div>
+  <div id="lobby" class="panel lobby"><div class="eyebrow">O‘YINCHILAR <span id="count">0/4</span></div><div id="players"></div><div class="host-actions"><button id="claim" class="ghost" hidden>HOST BO‘LISH</button><button id="start" class="primary">O‘YINNI BOSHLASH</button></div><p id="lobby-note" class="hint">Kamida 2 o‘yinchi kerak. Xona egasi boshlaydi.</p></div>
+  <div id="table" class="table" hidden><div class="table-head"><span id="turn-label">NAVBAT</span><span id="stock">QOLGAN: 0</span></div><div id="seats" class="seats"></div><div class="chain-wrap"><button id="left-scroll" class="scroll">‹</button><div id="chain" class="chain"><span class="empty-chain">Birinchi yurish boshlanmoqda…</span></div><button id="right-scroll" class="scroll">›</button></div><div class="ends"><span>◀ <b id="left-end">—</b></span><span><b id="right-end">—</b> ▶</span></div><div class="turn-note" id="note">Do‘stlaringiz navbati.</div><div class="reactions" id="reactions"><button data-react="👍">👍</button><button data-react="😂">😂</button><button data-react="🔥">🔥</button><button data-react="🤝">🤝</button><button data-react="😮">😮</button></div><div class="actions"><button id="draw" class="primary">DOMINO TORTISH</button><button id="pass" class="ghost">O‘TKAZISH</button></div><div class="hand-head"><span>SIZNING DOMINOLARINGIZ</span><span id="hand-count">0 TA</span></div><div id="hand" class="hand"></div></div>
+  <div id="result" class="panel result" hidden><div class="trophy">✦</div><div class="eyebrow">DAVRA YAKUNLANDI</div><h2 id="result-title">G‘OLIB!</h2><p id="result-sub"></p><div id="scores"></div><button id="again" class="primary">YANA O‘YNASH</button><button id="share-result" class="ghost">NATIJANI ULASHISH ↗</button><button id="claim-result" class="ghost" hidden>HOST BO‘LISH</button><button id="exit" class="ghost">BOSH SAHIFA</button></div>
+</section>
+<div id="toast" class="toast" hidden></div>
+<div id="choose-side" class="modal" hidden><div class="modal-card"><p>Qaysi tomonga qo‘yamiz?</p><button data-side="left">◀ CHAP TOMON</button><button data-side="right">O‘NG TOMON ▶</button><button id="cancel-side" class="ghost">BEKOR QILISH</button></div></div>
+<script src="https://telegram.org/js/telegram-web-app.js"></script><script type="module" src="/domino.js"></script>
+</body></html>

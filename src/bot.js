@@ -1,26 +1,92 @@
-const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
-export const api = (env, m, b) => fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/${m}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }).then(r => r.json());
-export async function onUpdate(u, env, origin, newRoom) {
-  const hub = env.HUB.get(env.HUB.idFromName('main')), link = p => `https://t.me/${env.BOT_USERNAME}?startapp=${p}`, mc = u.my_chat_member;
-  if (mc) {
-    const c = mc.chat, on = ['member', 'administrator'].includes(mc.new_chat_member.status);
-    if (c.type !== 'private') { await hub.chat(c, on); if (on) await api(env, 'sendMessage', { chat_id: c.id, text: "Salom! Men Davra — do'stlar bilan karta o'yinlari boti 🎴\nYangi xona ochish uchun /uno yozing.", reply_markup: { inline_keyboard: [[{ text: "🎴 O'ynash", url: link('g' + Math.abs(c.id)) }]] } }); }
-    return;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+export const api=(env,method,body)=>fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}).then(async r=>{const data=await r.json();if(!data.ok)console.error('Telegram API',method,data.description);return data;});
+const isAdmin=(env,id)=>(env.ADMIN_IDS||'').split(',').map(x=>x.trim()).includes(String(id));
+const userOf=f=>({id:f.id,name:[f.first_name,f.last_name].filter(Boolean).join(' ').slice(0,16)||'Mehmon',username:f.username,lang:f.language_code});
+const appLink=(env,param='home')=>`https://t.me/${env.BOT_USERNAME}?startapp=${encodeURIComponent(param)}`;
+const appButton=(env,origin,chat)=>chat?.type==='private'?{text:'🎮 Davra ilovasini ochish',web_app:{url:origin}}:{text:'🎮 Davra ilovasini ochish',url:appLink(env,'home')};
+const send=(env,chat,text,extra={})=>api(env,'sendMessage',{chat_id:chat,text,disable_web_page_preview:true,...extra});
+const delay=ms=>new Promise(r=>setTimeout(r,ms));
+
+async function showProfile(env,chat,user,hub,origin){
+  await hub.touch(user);const p=await hub.me(user.id);
+  const challenge=p.challenge||{progress:0,target:5};
+  const body=`👤 <b>${esc(p.name||user.name)}</b>\n\n🎮 Jami o‘yinlar: <b>${p.games||0}</b>\n🎴 UNO: ${p.uno_games||0}\n🁫 DOMINO: ${p.domino_games||0}\n🏆 G‘alabalar: ${p.wins||0}\n🤝 Takliflar: ${p.refs||0}\n\n📅 Haftalik faollik: <b>${p.weeklyGames||0}</b> ta o‘yin\n🎯 Challenge: ${challenge.progress}/${challenge.target} — ${challenge.done?'bajarildi ✓':'yana o‘ynang!'}`;
+  return send(env,chat,body,{parse_mode:'HTML',reply_markup:{inline_keyboard:[[{text:'👤 Profilni ochish',url:appLink(env,'home')}],[{text:'🏆 Haftalik reyting',callback_data:'leaderboard'}]]}});
+}
+async function showLeaderboard(env,chat,hub,period='week',game='all'){
+  const rows=await hub.leaderboard(period,game,10);
+  const label=period==='all'?'Umumiy':'Haftalik';
+  const gl=game==='uno'?'UNO':game==='domino'?'DOMINO':'barcha o‘yinlar';
+  const body=rows.length?rows.map((r,i)=>`${['🥇','🥈','🥉'][i]||`${i+1}.`} <b>${esc(r.name||'O‘yinchi')}</b> — ${r.wins} g‘alaba / ${r.games} o‘yin`).join('\n'):'Hali reyting uchun natijalar yo‘q. Birinchi bo‘lib o‘ynang!';
+  return send(env,chat,`🏆 <b>${label} reyting</b> · ${gl}\n\n${body}\n\nDavra'da o‘ynang va reytingda yuqoriga ko‘tariling!`,{parse_mode:'HTML',reply_markup:{inline_keyboard:[[{text:'🎴 UNO',callback_data:'lb_uno'},{text:'🁫 DOMINO',callback_data:'lb_domino'},{text:'🎮 Barchasi',callback_data:'leaderboard'}],[{text:'♾ Umumiy reyting',callback_data:'lb_all'}]]}});
+}
+async function callback(update,env,origin,newRoom,newDominoRoom,hub){
+  const cb=update.callback_query;if(!cb)return false;
+  await api(env,'answerCallbackQuery',{callback_query_id:cb.id});
+  const chat=cb.message?.chat?.id,action=String(cb.data||'');if(!chat)return true;
+  await hub.touch(userOf(cb.from));
+  if(action==='game_uno'||action==='game_domino'){
+    const domino=action==='game_domino',code=await (domino?newDominoRoom:newRoom)(env,cb.from.id);
+    if(code)await send(env,chat,`${domino?'🁫 DOMINO':'🎴 UNO'} xona yaratildi!\n\n🔑 Kod: <code>${code}</code>\nDo‘stlaringizga taklif havolasini yuboring.`,{parse_mode:'HTML',reply_markup:{inline_keyboard:[[{text:'Xonaga qo‘shilish',url:appLink(env,`${domino?'d':'r'}_${code}_${cb.from.id}`)}]]}});
+  }else if(action==='profile')await showProfile(env,chat,userOf(cb.from),hub,origin);
+  else if(action==='leaderboard')await showLeaderboard(env,chat,hub,'week','all');
+  else if(action==='lb_all')await showLeaderboard(env,chat,hub,'all','all');
+  else if(action==='lb_uno')await showLeaderboard(env,chat,hub,'week','uno');
+  else if(action==='lb_domino')await showLeaderboard(env,chat,hub,'week','domino');
+  else if(action==='help')await send(env,chat,'Davra yordam 🎮\n/start — bosh menyu\n/games — o‘yinlar\n/uno — UNO xonasi\n/domino — DOMINO xonasi\n/profile — profil\n/leaderboard — reyting\n/help — yordam');
+  else if(action==='admin_maintenance'&&isAdmin(env,cb.from.id)){
+    const current=await hub.maintenance(),enabled=!current.enabled;await hub.setSetting('maintenance',enabled?'1':'0',cb.from.id);await send(env,chat,enabled?'🛠 Texnik tanaffus yoqildi. Yangi xonalar yaratilmaydi.':'✅ Texnik tanaffus o‘chirildi. Davra yana faol.');
+  }else if(action==='admin_stats'&&isAdmin(env,cb.from.id)){
+    const s=await hub.stats();await send(env,chat,`📊 <b>Davra</b>\nFoydalanuvchilar: ${s.total}\nFaol xonalar: ${s.rooms}\nJami o‘yinlar: ${s.games}\nUNO: ${s.uno}\nDOMINO: ${s.domino}`,{parse_mode:'HTML'});
   }
-  const m = u.message; if (!m || !m.text || !m.from) return;
-  const [c0, arg = ''] = m.text.trim().split(/\s+/), cmd = c0.split('@')[0].toLowerCase(), f = m.from, name = [f.first_name, f.last_name].filter(Boolean).join(' ').slice(0, 14);
-  if (cmd === '/start') {
-    await hub.touch({ id: f.id, name, username: f.username, lang: f.language_code }, arg.startsWith('ref_') ? arg : '');
-    return api(env, 'sendMessage', { chat_id: m.chat.id, text: `Salom, ${esc(f.first_name)}! 🎴\nDavra — do'stlar bilan karta o'yinlari. Tugmani bosing, xona oching va havolani do'stlaringizga yuboring.\nGuruhda /uno yozsangiz, hamma bir bosishda qo'shiladi.`, parse_mode: 'HTML', reply_markup: { inline_keyboard: [[{ text: "🎴 O'ynash", web_app: { url: origin } }]] } });
+  return true;
+}
+
+export async function onUpdate(update,env,origin,newRoom,newDominoRoom){
+  const hub=env.HUB.get(env.HUB.idFromName('main'));
+  const member=update.my_chat_member;
+  if(member){const c=member.chat,enabled=['member','administrator'].includes(member.new_chat_member.status);if(c.type!=='private'){await hub.chat(c,enabled);if(enabled)await send(env,c.id,'Salom! Men Davra — do‘stlar bilan onlayn o‘yinlar maydoni. 🎮\n\n🎴 UNO: /uno\n🁫 DOMINO: /domino\nBarcha o‘yinlar: /games\n🏆 Reyting: /leaderboard',{reply_markup:{inline_keyboard:[[{text:'🎮 Davrani ochish',url:appLink(env,'home')}]]}});}return;}
+  if(update.callback_query){await callback(update,env,origin,newRoom,newDominoRoom,hub);return;}
+  const msg=update.message;if(!msg||!msg.from)return;
+  const f=msg.from,who=userOf(f),chat=msg.chat,raw=String(msg.text||'').trim();if(!raw)return;
+  const [first,...rest]=raw.split(/\s+/),cmd=first.split('@')[0].toLowerCase(),arg=rest.join(' '),privateChat=chat.type==='private';
+  const menu=()=>({inline_keyboard:[[{text:'🎮 Davrani ochish',...(privateChat?{web_app:{url:origin}}:{url:appLink(env,'home')})}],[{text:'🎴 UNO xona',callback_data:'game_uno'},{text:'🁫 DOMINO xona',callback_data:'game_domino'}],[{text:'👤 Profilim',callback_data:'profile'},{text:'🏆 Reyting',callback_data:'leaderboard'}],[{text:'❔ Yordam',callback_data:'help'}]]});
+  if(cmd==='/start'){
+    await hub.touch(who,rest[0]||'');if(await hub.isBanned(f.id))return send(env,chat.id,'Hisobingiz vaqtincha cheklangan. Qo‘llab-quvvatlash bilan bog‘laning.');
+    const body=`Salom, <b>${esc(f.first_name||'do‘stim')}</b>! 👋\n\nDavra — do‘stlaring bilan uchrashib, onlayn stol o‘yinlarini o‘ynaydigan platforma.\n\n🎴 <b>UNO</b> — tezkor karta jangi.\n🁫 <b>DOMINO</b> — klassik fikrlash va strategiya.\n\nXona yarat, havolani ulash va davrani boshlang!`;
+    return send(env,chat.id,body,{parse_mode:'HTML',reply_markup:menu()});
   }
-  if (cmd === '/uno' || cmd === '/play') {
-    await hub.touch({ id: f.id, name, username: f.username, lang: f.language_code });
-    const code = await newRoom(env); if (!code) return;
-    return api(env, 'sendMessage', { chat_id: m.chat.id, text: `🎴 <b>${esc(f.first_name)}</b> Davra xonasini ochdi!\nKod: <b>${code}</b>\nQo'shilish uchun tugmani bosing 👇`, parse_mode: 'HTML', reply_markup: { inline_keyboard: [[{ text: "🎴 Qo'shilish", url: link(`r_${code}_${f.id}`) }]] } });
+  if(cmd==='/uno'||cmd==='/play'||cmd==='/domino'){
+    await hub.touch(who);if(await hub.isBanned(f.id))return send(env,chat.id,'Hisobingiz vaqtincha cheklangan.');const maintenance=await hub.maintenance();if(maintenance.enabled)return send(env,chat.id,`🛠 Davra vaqtincha texnik tanaffusda.\n${esc(maintenance.message)}`);
+    const domino=cmd==='/domino',code=await (domino?newDominoRoom:newRoom)(env,f.id);if(!code)return send(env,chat.id,'Hozir xona ochilmadi. Qayta urinib ko‘ring.');
+    return send(env,chat.id,`${domino?'🁫':'🎴'} <b>${esc(f.first_name||'O‘yinchi')}</b> ${domino?'DOMINO':'UNO'} xonasini ochdi!\n\n🔑 Kod: <code>${code}</code>\nDo‘stlaringni qo‘shish uchun tugmani bosing.`,{parse_mode:'HTML',reply_markup:{inline_keyboard:[[{text:domino?'🁫 Xonaga qo‘shilish':'🎴 Xonaga qo‘shilish',url:appLink(env,`${domino?'d':'r'}_${code}_${f.id}`)}],[{text:'🎮 Davra katalogi',...(privateChat?{web_app:{url:origin}}:{url:appLink(env,'home')})}]]}});
   }
-  if (cmd === '/stat' && (env.ADMIN_IDS || '').split(',').map(x => x.trim()).includes(String(f.id))) {
-    const s = await hub.stats();
-    return api(env, 'sendMessage', { chat_id: m.chat.id, text: `📊 Statistika\nFoydalanuvchilar: ${s.total}\nYangi (24 soat / 7 kun): ${s.new1} / ${s.new7}\nFaol (24 soat / 7 kun): ${s.act1} / ${s.act7}\nTaklif orqali kelgan: ${s.invited}\nO'ynalgan o'yinlar: ${s.games}\nGuruhlar: ${s.chats}\nEng yaxshi taklif qiluvchilar:\n` + (s.top.map((t, i) => `${i + 1}. ${esc(t.name)} — ${t.n}`).join('\n') || '—'), parse_mode: 'HTML' });
+  if(cmd==='/games'){await hub.touch(who);return send(env,chat.id,'Davra o‘yinlari 🎮\n\n🎴 UNO — rang va karta strategiyasi.\n🁫 DOMINO — klassik domino.\n\nQaysi birini boshlaymiz?',{reply_markup:{inline_keyboard:[[{text:'🎴 UNO boshlash',callback_data:'game_uno'},{text:'🁫 DOMINO boshlash',callback_data:'game_domino'}],[{text:'🎮 Ilovani ochish',...(privateChat?{web_app:{url:origin}}:{url:appLink(env,'home')})}]]}});}
+  if(cmd==='/profile')return showProfile(env,chat.id,who,hub,origin);
+  if(cmd==='/leaderboard')return showLeaderboard(env,chat.id,hub,'week','all');
+  if(cmd==='/help')return send(env,chat.id,'Davra yordam 🎮\n/start — bosh menyu\n/games — o‘yinlar katalogi\n/uno — UNO xonasi ochish\n/domino — DOMINO xonasi ochish\n/profile — profilingiz\n/leaderboard — haftalik reyting\n/help — yordam\n\nGuruhga botni qo‘shib, /uno yoki /domino yozing.');
+  if(cmd==='/admin'){
+    if(!isAdmin(env,f.id))return send(env,chat.id,'⛔ Bu bo‘lim administratorlar uchun.');if(!privateChat)return send(env,chat.id,'Admin panelni bot bilan shaxsiy chatda oching.');
+    return send(env,chat.id,'🛡 <b>Davra Admin Panel</b>\n\nFoydalanuvchilar, xonalar, e’lonlar va platforma holatini boshqaring.',{parse_mode:'HTML',reply_markup:{inline_keyboard:[[{text:'🛡 Admin panelni ochish',web_app:{url:origin+'/admin.html'}}],[{text:'📊 Tezkor statistika',callback_data:'admin_stats'},{text:'🛠 Tanaffusni almashtirish',callback_data:'admin_maintenance'}]]}});
   }
-  if (cmd === '/help') return api(env, 'sendMessage', { chat_id: m.chat.id, text: "/uno — yangi xona ochish\n/start — boshlash" });
+  if(cmd==='/stats'||cmd==='/stat'){
+    if(!isAdmin(env,f.id))return send(env,chat.id,'⛔ Ruxsat yo‘q.');const s=await hub.stats();return send(env,chat.id,`📊 <b>Davra statistikasi</b>\n\n👥 Foydalanuvchilar: ${s.total}\n🆕 Yangi (24 soat / 7 kun): ${s.new1} / ${s.new7}\n🟢 Faol (24 soat / 7 kun): ${s.act1} / ${s.act7}\n🎮 O‘yin ishtiroklari: ${s.games}\n🎴 UNO: ${s.uno}\n🁫 DOMINO: ${s.domino}\n👥 Guruhlar: ${s.chats}\n🏠 Faol xonalar: ${s.rooms}\n🚫 Cheklanganlar: ${s.banned}`,{parse_mode:'HTML',reply_markup:{inline_keyboard:[[{text:'Batafsil admin panel',url:appLink(env,'admin')}]]}});
+  }
+  if(cmd==='/maintenance'){
+    if(!isAdmin(env,f.id))return send(env,chat.id,'⛔ Ruxsat yo‘q.');
+    const current=await hub.maintenance();
+    if(!arg){return send(env,chat.id,`Texnik tanaffus: ${current.enabled?'YOQILGAN':'o‘chiq'}\nBoshqarish: /maintenance on yoki /maintenance off [xabar]`);}
+    const [mode,...message]=arg.split(/\s+/);if(!['on','off'].includes(mode.toLowerCase()))return send(env,chat.id,'Foydalanish: /maintenance on yoki /maintenance off [xabar]');
+    const enabled=mode.toLowerCase()==='on';await hub.setSetting('maintenance',enabled?'1':'0',f.id);if(message.length)await hub.setSetting('maintenance_message',message.join(' ').slice(0,240),f.id);
+    return send(env,chat.id,enabled?'🛠 Texnik tanaffus yoqildi.':'✅ Texnik tanaffus o‘chirildi.');
+  }
+  if(cmd==='/ban'||cmd==='/unban'){
+    if(!isAdmin(env,f.id))return send(env,chat.id,'⛔ Ruxsat yo‘q.');const id=Number(arg);if(!Number.isSafeInteger(id)||id<=0||id===f.id||isAdmin(env,id))return send(env,chat.id,`Foydalanish: ${cmd} TELEGRAM_ID`);const banned=cmd==='/ban';await hub.setBan(id,banned,f.id);return send(env,chat.id,`${banned?'🚫 Foydalanuvchi cheklab qo‘yildi':'✅ Cheklov olib tashlandi'}: <code>${id}</code>`,{parse_mode:'HTML'});
+  }
+  if(cmd==='/announce'){
+    if(!isAdmin(env,f.id))return send(env,chat.id,'⛔ Ruxsat yo‘q.');if(!arg||arg.length>900)return send(env,chat.id,'Foydalanish: /announce xabar matni (900 belgigacha).');
+    const ids=await hub.broadcastTargets(300),bid=crypto.randomUUID();await hub.createBroadcast(bid,arg,ids.length,f.id);let sent=0,failed=0;
+    for(let i=0;i<ids.length;i+=15){const batch=await Promise.all(ids.slice(i,i+15).map(id=>api(env,'sendMessage',{chat_id:id,text:arg,disable_web_page_preview:true}).catch(()=>({ok:false}))));sent+=batch.filter(x=>x.ok).length;failed+=batch.length-batch.filter(x=>x.ok).length;await hub.updateBroadcast(bid,sent,failed,i+15>=ids.length?'done':'sending');if(i+15<ids.length)await delay(800);}
+    return send(env,chat.id,`📣 E’lon yakunlandi.\n✅ Yetkazildi: ${sent}\n⚠️ Yetkazilmadi: ${failed}\nJami: ${ids.length}`);
+  }
 }
