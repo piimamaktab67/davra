@@ -1,199 +1,101 @@
 <!doctype html>
 <html lang="uz">
+<head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#080b22">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#04191e">
 <title>Davra — do'stlar bilan karta o'yini</title>
+<meta name="description" content="Xona oching, havolani do'stlarga yuboring va birga UNO o'ynang. Ro'yxatdan o'tish shart emas.">
 <meta property="og:title" content="Davra — do'stlar bilan karta o'yini">
 <meta property="og:description" content="Xona oching, havolani do'stlarga yuboring va birga o'ynang.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='7' y='3' width='18' height='26' rx='4' fill='%23e5383b' stroke='%23fff' stroke-width='2'/%3E%3C/svg%3E">
-<style>
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
-[hidden]{display:none!important}
-html,body{margin:0;height:100%;overflow:hidden;background:#080b22;color:#f3f5ff;font:600 15px/1.3 ui-rounded,"Segoe UI",system-ui,sans-serif}
-button{font:inherit;color:inherit;border:0;border-radius:14px;padding:12px 18px;background:#2b3a8c;cursor:pointer;transition:transform .15s,filter .15s}
-button:active{transform:scale(.94)}button:disabled{opacity:.4}button.p{background:#ffb703;color:#1b1b1b;font-weight:800}
-input[type=text]{font:inherit;color:inherit;background:#ffffff14;border:2px solid #ffffff30;border-radius:14px;padding:12px 14px;width:100%;user-select:text;-webkit-user-select:text;outline:0}input[type=text]:focus{border-color:#ffb703}
-.c{position:relative;width:var(--w,70px);aspect-ratio:2/3;border-radius:calc(var(--w,70px)*.15);background:#fff;box-shadow:0 6px 14px #0009;display:inline-block;flex:none}
-.c::before{content:"";position:absolute;inset:6%;border-radius:calc(var(--w,70px)*.12);background:var(--k,#e5383b)}
-.c.r{--k:#e5383b}.c.y{--k:#ffb703}.c.g{--k:#1fa05a}.c.b{--k:#1f8fff}
-.c.w::before{background:conic-gradient(#e5383b 0 25%,#ffb703 0 50%,#1fa05a 0 75%,#1f8fff 0)}
-.c b{position:absolute;inset:0;display:grid;place-items:center;font-size:calc(var(--w,70px)*.5);color:#fff;text-shadow:0 2px 0 #0005;z-index:1;font-weight:900}
-.c i{position:absolute;font-style:normal;font-size:calc(var(--w,70px)*.17);color:#fff;z-index:1;top:10%;left:13%}.c i+b+i{top:auto;left:auto;bottom:10%;right:13%;transform:rotate(180deg)}
-.c.bk::before{background:repeating-linear-gradient(45deg,#1b2569 0 5px,#34459f 5px 10px)}
-.c.bk::after{content:"D";position:absolute;inset:0;display:grid;place-items:center;color:#ffb703;font-weight:900;font-size:calc(var(--w,70px)*.4)}
-#home{position:fixed;inset:0;display:grid;place-items:center;padding:20px;background:radial-gradient(ellipse at 50% 20%,#34449a,#0b0f2e 70%)}
-#home .box{width:min(380px,100%);display:grid;gap:12px;text-align:center}
-#logo{font-size:56px;font-weight:900;letter-spacing:-1px;margin:6px 0 0}
-#fan{height:96px;position:relative}#fan .c{position:absolute;left:50%;bottom:0;margin-left:-30px;--w:60px;transform-origin:50% 160%;animation:fan 1.2s both cubic-bezier(.2,.9,.3,1.3)}
-#fan .c:nth-child(1){--a:-24deg}#fan .c:nth-child(2){--a:-8deg;animation-delay:.1s}#fan .c:nth-child(3){--a:8deg;animation-delay:.2s}#fan .c:nth-child(4){--a:24deg;animation-delay:.3s}
-@keyframes fan{from{transform:rotate(0) translateY(40px);opacity:0}to{transform:rotate(var(--a))}}
-.av{display:flex;gap:6px;justify-content:center;flex-wrap:wrap}.av button{padding:6px 9px;font-size:22px;background:#ffffff14}.av button.on{background:#ffb703;transform:scale(1.12)}
-.row{display:flex;gap:8px}.row input{text-transform:uppercase;letter-spacing:6px;text-align:center;font-weight:900}
-#stage{position:fixed;inset:0;perspective:1000px;perspective-origin:50% 35%;overflow:hidden;background:radial-gradient(ellipse 90% 70% at 50% 38%,#2b3a8c 0,#161e55 50%,#080b22 100%)}
-#tbl{--tilt:50deg;position:absolute;left:50%;top:41%;width:min(125vw,860px);aspect-ratio:1;border-radius:50%;transform:translate(-50%,-50%) rotateX(calc(var(--tilt) + var(--ry,0deg))) rotateZ(var(--rz,0deg));transform-style:preserve-3d;
-background:radial-gradient(circle,#0000 40%,#0009 100%),repeating-radial-gradient(circle,#ffffff10 0 2px,#0000 2px 34px),repeating-conic-gradient(#25348a 0 7.5deg,#1b2569 7.5deg 15deg);box-shadow:0 0 0 10px #0f1642,0 0 0 14px #ffb70055,0 70px 120px #000b}
-#seats{position:absolute;inset:0;transform-style:preserve-3d}
-.seat{position:absolute;transform:translate(-50%,-50%) rotateX(calc(-1*var(--tilt)));text-align:center;transition:filter .3s,opacity .3s;transform-style:preserve-3d}
-.seat.off{opacity:.45}.seat .fan{height:calc(30px*1.5);position:relative}.seat .fan .c{position:absolute;left:50%;top:0;margin-left:-15px;transform:translateX(var(--x)) rotate(var(--r));--w:30px}
-.who{display:inline-flex;gap:6px;align-items:center;padding:5px 10px;border-radius:99px;background:#0009;font-size:13px;white-space:nowrap}.who span{font-size:20px}.who em{font-style:normal;background:#ffb703;color:#111;border-radius:99px;padding:1px 7px;font-weight:900}
-.seat.on .who{background:#ffb703;color:#111;animation:beat 1s infinite}.seat.on{filter:drop-shadow(0 0 14px #ffb703)}
-@keyframes beat{50%{transform:scale(1.1)}}
-.pile{position:absolute;top:50%;transform:translate(-50%,-50%);--pw:clamp(54px,9.5vw,84px)}#deck{left:38%;cursor:pointer}#disc{left:62%}
-#deck small{position:absolute;left:50%;bottom:-20px;transform:translateX(-50%);font-size:12px;opacity:.8}
-#deck .c,#disc .c{--w:var(--pw)}#deck::before{content:"";position:absolute;inset:0;border-radius:10px;transform:translate(4px,5px);background:#0007}
-#ring{position:absolute;left:62%;top:50%;width:17%;aspect-ratio:1;border-radius:50%;transform:translate(-50%,-50%);box-shadow:0 0 0 4px var(--cur,#fff),0 0 36px 8px var(--cur,#fff);transition:box-shadow .4s}
-#ring.hit{animation:hit .5s}@keyframes hit{0%{transform:translate(-50%,-50%) scale(.7)}60%{transform:translate(-50%,-50%) scale(1.25)}100%{transform:translate(-50%,-50%) scale(1)}}
-#dir{position:absolute;left:50%;top:50%;width:58%;aspect-ratio:1;border-radius:50%;border:3px dashed #ffffff3a;transform:translate(-50%,-50%);animation:spin 16s linear infinite}#dir.ccw{animation-direction:reverse}#dir.x{animation-duration:1.2s}
-@keyframes spin{to{transform:translate(-50%,-50%) rotate(360deg)}}
-#tbl.lob .pile,#tbl.lob #ring,#tbl.lob #dir{display:none}
-#hand{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));width:0;height:0;transform:translateX(var(--hx,0px));z-index:5}
-#hand .c{--w:clamp(64px,19vw,92px);position:absolute;left:0;bottom:0;margin-left:calc(var(--w)/-2);transform:translate(var(--x),var(--y)) rotate(var(--r)) rotateX(8deg);transform-origin:50% 140%;transition:transform .28s cubic-bezier(.2,.9,.3,1.2),filter .2s;animation:deal .5s both}
-@keyframes deal{from{opacity:0;transform:translate(0,120px) rotate(0)}}
-#hand .c.no{filter:brightness(.55) saturate(.6)}#hand .c.ok{box-shadow:0 0 0 2px #fff,0 0 22px 4px #ffe08a}
-#hand .c.ok::after{content:"";position:absolute;inset:0;border-radius:inherit;background:linear-gradient(115deg,#0000 35%,#fff9 50%,#0000 65%);background-size:250% 100%;animation:sheen 2.4s infinite;z-index:2}
-@keyframes sheen{from{background-position:150% 0}to{background-position:-50% 0}}
-@media(hover:hover){#hand .c:hover{transform:translate(var(--x),calc(var(--y) - 38px)) rotate(calc(var(--r)*.3)) scale(1.18);z-index:9}}
-#hand .c.shake{animation:shake .35s}@keyframes shake{25%{translate:-6px 0}75%{translate:6px 0}}
-#acts{position:fixed;right:12px;bottom:calc(150px + env(safe-area-inset-bottom));display:grid;gap:10px;z-index:6}#acts button{box-shadow:0 8px 20px #0008}
-#uno{font-size:20px;animation:beat 1s infinite}#uno.on{background:#1fa05a;color:#fff;animation:none}
-#top{position:fixed;left:0;right:0;top:0;padding:calc(10px + env(safe-area-inset-top)) 12px 0;display:flex;justify-content:space-between;gap:8px;z-index:6}#top button{padding:8px 12px;background:#0008}
-#turn{position:fixed;left:50%;top:calc(56px + env(safe-area-inset-top));transform:translateX(-50%);padding:8px 16px;border-radius:99px;background:#0009;white-space:nowrap;z-index:6;transition:background .3s}#turn.mine{background:#ffb703;color:#111;animation:beat 1s infinite}
-.ov{position:fixed;inset:0;display:grid;place-items:center;padding:16px;background:#080b22cc;backdrop-filter:blur(6px);z-index:20}
-.pan{width:min(400px,100%);display:grid;gap:12px;text-align:center;background:#161e55;border-radius:22px;padding:20px;box-shadow:0 20px 60px #000a;max-height:92vh;overflow:auto}
-#codes{display:flex;gap:8px;justify-content:center}.kc{perspective:500px}.kf{position:relative;width:62px;height:88px;transform-style:preserve-3d;animation:flip 1s var(--d) both cubic-bezier(.2,.9,.3,1.15)}
-.kf span,.kf::before{position:absolute;inset:0;display:grid;place-items:center;border-radius:12px;backface-visibility:hidden}.kf span{background:#fff;color:#1b2569;font-size:44px;font-weight:900}
-.kf::before{content:"D";background:repeating-linear-gradient(45deg,#1b2569 0 5px,#34459f 5px 10px);color:#ffb703;font-size:34px;font-weight:900;transform:rotateY(180deg)}
-@keyframes flip{from{transform:translateY(-160px) rotateY(180deg) rotateX(50deg);opacity:0}30%{opacity:1}to{transform:none}}
-#plist{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}.pl{background:#ffffff14;border-radius:99px;padding:5px 12px}.pl.off{opacity:.45}
-label.sw{display:flex;gap:10px;align-items:center;justify-content:center;font-size:14px}label.sw input{width:20px;height:20px;accent-color:#ffb703}
-#pick .orbs{display:grid;grid-template-columns:1fr 1fr;gap:14px}#pick button{height:84px;border-radius:22px;font-size:30px;color:#fff;box-shadow:0 8px 24px #0008}
-#over{animation:fade .6s 1.2s both}@keyframes fade{from{opacity:0}}#score{display:grid;gap:6px}#score div{display:flex;justify-content:space-between;background:#ffffff12;padding:8px 14px;border-radius:12px}
-#toast{position:fixed;left:50%;top:22%;max-width:84vw;transform:translateX(-50%);padding:12px 22px;border-radius:18px;background:#000b;font-size:20px;font-weight:900;z-index:30;pointer-events:none;animation:pop 1.8s both;text-align:center}
-@keyframes pop{0%{opacity:0;transform:translateX(-50%) scale(.6)}12%{opacity:1;transform:translateX(-50%) scale(1.12)}20%{transform:translateX(-50%) scale(1)}80%{opacity:1}100%{opacity:0}}
-#off{position:fixed;left:0;right:0;top:0;background:#e5383b;text-align:center;padding:6px;z-index:40}
-.fly{position:fixed;z-index:25;pointer-events:none;will-change:transform}.fl{position:fixed;font-size:34px;z-index:26;pointer-events:none;animation:up 1.6s both}@keyframes up{to{transform:translateY(-120px) scale(1.5);opacity:0}}
-#tray{position:fixed;right:12px;top:calc(58px + env(safe-area-inset-top));display:flex;gap:4px;background:#000a;padding:6px;border-radius:99px;z-index:7}#tray button{background:none;font-size:24px;padding:4px 6px}
-#cf{position:fixed;inset:0;pointer-events:none;z-index:28}
-@media(prefers-reduced-motion:reduce){*{animation-duration:.01s!important;animation-delay:0s!important;transition:none!important}}
-</style>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='6' y='2' width='20' height='28' rx='4' fill='%23e0282e' stroke='%23fff' stroke-width='2'/%3E%3Cellipse cx='16' cy='16' rx='6' ry='10' transform='rotate(30 16 16)' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="preload" href="/fonts/lilita.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/manrope.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+</head>
 <body>
-<div id="home"><div class="box">
-<div id="fan"><div class="c r"><i>●</i><b>7</b><i>●</i></div><div class="c y"><i>▲</i><b>⊘</b><i>▲</i></div><div class="c g"><i>■</i><b>+2</b><i>■</i></div><div class="c b"><i>◆</i><b>⇄</b><i>◆</i></div></div>
-<h1 id="logo">Davra</h1><div style="opacity:.8">Do'stlar davrasida karta o'yini</div>
-<div id="hello" style="font-size:20px;font-weight:800"></div>
-<input type="text" id="nm" maxlength="14" placeholder="Ismingiz" autocomplete="off">
-<div class="av" id="avs"></div>
-<button class="p" id="mk">Xona ochish</button>
-<button id="inv" hidden>Do'stlarni chaqirish</button><div id="refs" style="opacity:.8"></div>
-<div class="row"><input type="text" id="cd" maxlength="4" placeholder="KOD" autocomplete="off"><button id="jn">Kirish</button></div>
-</div></div>
+<div id="sprite"></div>
+
+<main id="home"><div class="box">
+  <div id="fan" aria-hidden="true"></div>
+  <h1 id="logo">Davra</h1>
+  <div id="tag">Do'stlar davrasida karta o'yini</div>
+  <div class="stack">
+    <input type="text" id="nm" maxlength="14" placeholder="Ismingiz" autocomplete="off" aria-label="Ismingiz">
+    <div class="av" id="avs" role="group" aria-label="Rasm tanlang"></div>
+    <button class="btn p" id="mk">Xona ochish</button>
+    <div class="row"><input type="text" id="cd" maxlength="4" placeholder="KOD" autocomplete="off" aria-label="Xona kodi"><button class="btn" id="jn">Kirish</button></div>
+    <button class="btn" id="solo">Botlar bilan o'ynash</button>
+    <button class="link" id="rl0">O'yin qoidalari</button>
+  </div>
+</div></main>
+
 <div id="room" hidden>
-<div id="stage"><div id="tbl" class="lob"><div id="dir"></div><div id="ring"></div><div class="pile" id="deck"></div><div class="pile" id="disc"></div><div id="seats"></div></div></div>
-<div id="top"><button id="bk">←</button><button id="cp"><span id="code"></span> ⧉</button><span style="flex:1"></span><button id="em">😀</button><button id="mu">🔊</button></div>
-<div id="tray" hidden></div><div id="turn"></div><div id="hand"></div>
-<div id="acts"><button id="skipb" class="p" hidden>O'tkazib yuborish</button><button id="drawb" class="p">Tortish</button><button id="pass">Qoldirish</button><button id="uno" class="p">UNO!</button></div>
-<div id="lobby" class="ov"><div class="pan"><div>Xona kodi — do'stlaringizga yuboring</div><div id="codes"></div>
-<div class="row"><button class="p" id="sh" style="flex:1">Ulashish</button><button id="cp2">Nusxalash</button></div>
-<div id="plist"></div><label class="sw"><input type="checkbox" id="stack"> +2 / +4 ustiga qo'yish mumkin</label>
-<button class="p" id="go">Boshlash</button><div id="wait2" style="opacity:.7">Xona egasi o'yinni boshlaydi…</div></div></div>
-<div id="pick" class="ov" hidden><div class="pan"><div>Rangni tanlang</div><div class="orbs"><button data-c="r" style="background:#e5383b">●</button><button data-c="y" style="background:#ffb703">▲</button><button data-c="g" style="background:#1fa05a">■</button><button data-c="b" style="background:#1f8fff">◆</button></div><button id="pk">Bekor qilish</button></div></div>
-<div id="over" class="ov" hidden><div class="pan"><div style="font-size:26px;font-weight:900" id="ovt"></div><div id="score"></div><button class="p" id="again">Yana o'ynaymiz</button><div id="wait" style="opacity:.7">Xona egasi yangi raundni boshlaydi…</div></div></div>
+  <div id="stage"><div id="table" class="lob">
+    <div id="tbl"></div>
+    <div id="board"><div id="glow"></div><div id="dir"></div><div id="ring"></div><div class="pile" id="deck" role="button" aria-label="Karta tortish"></div><div class="pile" id="disc"></div><div id="seats"></div></div>
+  </div></div>
+  <div id="me" hidden><div class="char"><div class="hd"><span class="e"></span></div><div class="sh"></div></div><div class="sname"></div></div>
+  <div id="top">
+    <button class="ib" id="bk" aria-label="Chiqish"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <button class="pill" id="cp" aria-label="Xona kodini nusxalash"><span id="code"></span><svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6.5A2.5 2.5 0 0 1 7.5 4H15"/></svg></button>
+    <span style="flex:1"></span>
+    <button class="ib" id="rl" aria-label="Qoidalar"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17h.01"/></svg></button>
+    <button class="ib" id="em" aria-label="Reaksiya"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4 4 0 0 0 7 0M9 9.5h.01M15 9.5h.01"/></svg></button>
+    <button class="ib" id="mu" aria-label="Ovoz"></button>
+  </div>
+  <div id="tray" hidden></div>
+  <div id="turn" role="status" aria-live="polite"></div>
+  <button class="btn d" id="catchb" hidden></button>
+  <div id="chal" hidden><b>+4 kartaga javob bering</b><div class="sub" id="chalt"></div><div class="row"><button class="btn" id="accb">Qabul qilish</button><button class="btn p" id="chb" style="font-size:16px">E'tiroz bildirish</button></div></div>
+  <div id="hand"></div>
+  <div id="acts">
+    <button class="btn p" id="skipb" hidden>O'tkazib yuborish</button>
+    <button class="btn p" id="drawb">Tortish</button>
+    <button class="btn" id="pass">Qoldirish</button>
+    <button id="unob" aria-label="UNO">UNO!</button>
+  </div>
+
+  <div id="lobby" class="ov"><div class="pan">
+    <div><h2>Xona kodi</h2><div class="sub">Do'stlaringizga yuboring</div></div>
+    <div id="codes"></div>
+    <div class="row"><button class="btn p" id="sh" style="flex:1">Ulashish</button><button class="btn" id="cp2">Nusxalash</button></div>
+    <div id="plist"></div>
+    <div class="row"><button class="btn" id="botb" style="flex:1">+ Bot qo'shish</button><button class="btn" id="claim" hidden style="flex:1">Xona egasi bo'lish</button></div>
+    <div class="rules">
+      <label class="sw"><span>500 ochkogacha o'ynash<small>G'olib boshqalarning kartalari ochkosini oladi</small></span><input type="checkbox" id="match"></label>
+      <label class="sw"><span>+4 ga e'tiroz (rasmiy qoida)<small>Rang bor-u +4 tashlagan o'yinchini fosh qilish mumkin</small></span><input type="checkbox" id="chalr"></label>
+      <label class="sw"><span>+2 / +4 ustiga qo'yish<small>Rasmiy qoidada yo'q, lekin ko'pchilik shunday o'ynaydi</small></span><input type="checkbox" id="stack"></label>
+    </div>
+    <button class="btn p" id="go">Boshlash</button><div id="wait2" class="sub">Xona egasi o'yinni boshlaydi…</div>
+  </div></div>
+
+  <div id="pick" class="ov" hidden><div class="pan"><h2>Rangni tanlang</h2><div class="orbs">
+    <button data-c="r" style="background:#e0282e"><i>●</i>Qizil</button><button data-c="y" style="background:#e0b800"><i>▲</i>Sariq</button>
+    <button data-c="g" style="background:#0e9f4f"><i>■</i>Yashil</button><button data-c="b" style="background:#1a6fc9"><i>◆</i>Ko'k</button></div>
+    <button class="btn" data-x="1">Bekor qilish</button></div></div>
+
+  <div id="over" class="ov" hidden><div class="pan">
+    <div id="trophy" hidden>🏆</div><h2 id="ovt"></h2><div class="sub" id="ovs"></div>
+    <div class="board" id="score"></div>
+    <button class="btn p" id="again">Yana o'ynaymiz</button><button class="btn" id="claim2" hidden>Xona egasi bo'lish</button><div id="wait" class="sub">Xona egasi yangi raundni boshlaydi…</div>
+  </div></div>
 </div>
-<div id="off" hidden>Qayta ulanmoqda…</div><div id="toast" hidden></div><canvas id="cf"></canvas>
-<script src="https://telegram.org/js/telegram-web-app.js"></script>
-<script>
-const $=s=>document.querySelector(s),AVS=['🦊','🐼','🦁','🐸','🐙','🦄','🐯','🐵'],EMO=['👍','😂','😡','🔥','😭','🤝'],COL={r:'#e5383b',y:'#ffb703',g:'#1fa05a',b:'#1f8fff'},SYM={r:'●',y:'▲',g:'■',b:'◆',w:'★'};
-const LS=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch{}};
-const tok=LS('tok')||(()=>{const t=(crypto.randomUUID?crypto.randomUUID():String(Math.random()).slice(2))+Date.now();LS('tok',t);return t})();
-const TG=window.Telegram&&Telegram.WebApp&&Telegram.WebApp.initData?Telegram.WebApp:null;let BOT='',ME=0;
-let name=LS('name')||'',av=LS('av')||AVS[0],ws,code,V,mute=LS('mute')==='1',retry=0,armed=false,pickId=null,srcRect=null,dead=true,ac;
-if(TG){const u=TG.initDataUnsafe.user||{};ME=u.id||0;name=((u.first_name||'')+' '+(u.last_name||'')).trim().slice(0,14)||'Mehmon';av=AVS[ME%8];TG.ready();TG.expand();try{TG.disableVerticalSwipes();TG.setHeaderColor('#080b22');TG.setBackgroundColor('#080b22')}catch{}}
-const hap=(k,v)=>{try{TG&&TG.HapticFeedback[k](v)}catch{}};
-const reduce=matchMedia('(prefers-reduced-motion:reduce)').matches,esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const info=id=>{if(id>=100)return{c:'w',v:id<104?'w':'f'};const r=id%25;return{c:'rygb'[id/25|0],v:r==0?'0':r<19?String(1+((r-1)>>1)):'ssrrdd'[r-19]}};
-const ok=id=>{const g=V.g,c=info(id),t=info(g.top);if(g.drew!=null&&id!==g.drew)return false;if(g.pend)return V.rules.stack&&c.v===g.pk;return c.c==='w'||c.c===g.color||(t.c!=='w'&&c.v===t.v)};
-const card=(id,x='',st='')=>{const c=info(id),s={s:'⊘',r:'⇄',d:'+2',w:'✦',f:'+4'}[c.v]||c.v;return`<div class="c ${c.c} ${x}" data-id="${id}" style="${st}"><i>${SYM[c.c]}</i><b>${s}</b><i>${SYM[c.c]}</i></div>`};
-const back=(x='',st='')=>`<div class="c bk ${x}" style="${st}"></div>`;
-const rectOf=s=>{const e=$(s);return e&&e.getBoundingClientRect()},mid=(r,w)=>r&&{left:r.left+r.width/2-w/2,top:r.top+r.height/2-w*.75,width:w,height:w*1.5};
-const send=o=>ws&&ws.readyState===1&&ws.send(JSON.stringify(o));
-function beep(f,d=.08,t='sine',v=.06,s=0){if(mute)return;try{ac=ac||new AudioContext();const n=ac.currentTime+s,o=ac.createOscillator(),g=ac.createGain();o.type=t;o.frequency.setValueAtTime(f,n);o.frequency.exponentialRampToValueAtTime(f*.5,n+d);g.gain.setValueAtTime(v,n);g.gain.exponentialRampToValueAtTime(.0001,n+d);o.connect(g).connect(ac.destination);o.start(n);o.stop(n+d)}catch{}}
-function toast(t){const e=$('#toast');e.textContent=t;e.hidden=false;e.style.animation='none';void e.offsetWidth;e.style.animation='';clearTimeout(toast.t);toast.t=setTimeout(()=>e.hidden=true,1800)}
-function fly(from,toEl,html,dur,done){if(reduce||!from||!toEl)return done&&done();const to=toEl.getBoundingClientRect(),e=document.createElement('div');e.className='fly';e.innerHTML=html;Object.assign(e.style,{left:from.left+'px',top:from.top+'px',width:from.width+'px',height:from.height+'px'});document.body.appendChild(e);
-const dx=to.left+to.width/2-from.left-from.width/2,dy=to.top+to.height/2-from.top-from.height/2,s=to.width/from.width;
-const a=e.animate([{transform:'none'},{transform:`translate(${dx*.5}px,${dy*.5-60}px) rotate(${(Math.random()-.5)*50}deg) scale(${(1+s)/2+.2})`,offset:.55},{transform:`translate(${dx}px,${dy}px) scale(${s})`}],{duration:dur||480,easing:'cubic-bezier(.3,.7,.3,1)'});a.onfinish=()=>{e.remove();done&&done()}}
-function confetti(){if(reduce)return;const cv=$('#cf'),x=cv.getContext('2d');cv.width=innerWidth;cv.height=innerHeight;const C=Object.values(COL),P=Array.from({length:150},()=>({x:innerWidth/2,y:innerHeight*.6,vx:(Math.random()-.5)*17,vy:-Math.random()*19-6,r:Math.random()*6,c:C[Math.random()*4|0],s:Math.random()*8+5}));let f=0;(function t(){x.clearRect(0,0,cv.width,cv.height);P.forEach(p=>{p.vy+=.45;p.x+=p.vx;p.y+=p.vy;p.r+=.2;x.fillStyle=p.c;x.save();x.translate(p.x,p.y);x.rotate(p.r);x.fillRect(-p.s/2,-p.s/4,p.s,p.s/2);x.restore()});if(++f<160)requestAnimationFrame(t);else x.clearRect(0,0,cv.width,cv.height)})()}
-function name_(p){const q=V.players.find(x=>x.id===p);return q?q.name:'?'}
-function fx(ev){for(const e of ev){
- if(e.k==='p'){const from=e.p===V.me?srcRect||mid(rectOf('#hand'),76):mid(rectOf('#s-'+e.p),44),top=$('#disc .c');beep(520,.09,'triangle');if(e.p===V.me)hap('impactOccurred','medium');
-  if(top){top.style.visibility='hidden';fly(from,top,card(e.c,'',`--w:${from.width}px`),480,()=>{top.style.visibility='';$('#ring').classList.remove('hit');void $('#ring').offsetWidth;$('#ring').classList.add('hit');beep(180,.07,'square',.04)})}}
- if(e.k==='draw'){const n=Math.min(e.n,4);for(let i=0;i<n;i++)setTimeout(()=>{fly(rectOf('#deck'),$(e.p===V.me?'#hand':'#s-'+e.p),back('',`--w:54px`),420);beep(300,.05,'square',.03)},i*110);if(e.pen)toast(`${e.p===V.me?'Siz':name_(e.p)}: +${e.n} karta`)}
- if(e.k==='skip')toast(`⊘ ${e.p===V.me?'Siz':name_(e.p)} navbatdan o'tdi`);
- if(e.k==='rev'){toast('⇄ Yo\'nalish almashdi');const d=$('#dir');d.classList.add('x');setTimeout(()=>d.classList.remove('x'),900);beep(400,.2,'sawtooth',.03)}
- if(e.k==='pen')toast(`${e.p===V.me?'Siz':name_(e.p)} UNO demadi: +2`);
- if(e.k==='win'){hap('notificationOccurred','success');beep(523,.15,'triangle',.07);beep(659,.15,'triangle',.07,.15);beep(784,.3,'triangle',.07,.3);setTimeout(confetti,500)}
- if(e.k==='emo'){const r=e.p===V.me?rectOf('#hand'):rectOf('#s-'+e.p);if(r){const f=document.createElement('div');f.className='fl';f.textContent=EMO[e.e];f.style.left=r.left+r.width/2-17+'px';f.style.top=r.top+'px';document.body.appendChild(f);setTimeout(()=>f.remove(),1700)}}
-}}
-function render(){
- const v=V,g=v.g,n=v.players.length,k=Math.max(0,v.players.findIndex(p=>p.id===v.me)),seq=[...v.players.slice(k),...v.players.slice(0,k)],play=v.phase==='play',mine=play&&g.turn===v.me;
- $('#home').hidden=true;$('#room').hidden=false;$('#code').textContent=v.code;$('#tbl').classList.toggle('lob',v.phase==='lobby');
- $('#seats').innerHTML=seq.slice(1).map((p,i)=>{const a=Math.PI/2+2*Math.PI*(i+1)/n,x=50+37*Math.cos(a),y=50+41*Math.sin(a),on=play&&g.turn===p.id,m=Math.min(p.n,8),f=Array.from({length:m},(_,j)=>back('',`--x:${(j-(m-1)/2)*9}px;--r:${(j-(m-1)/2)*6}deg`)).join('');
-  return`<div class="seat ${on?'on':''} ${p.on?'':'off'}" id="s-${p.id}" style="left:${x}%;top:${y}%"><div class="fan">${f}</div><div class="who"><span>${p.av}</span>${esc(p.name)}${p.n?`<em>${p.n}</em>`:''}</div></div>`}).join('');
- if(g){$('#disc').innerHTML=card(g.top);$('#deck').innerHTML=back()+`<small>${g.deck}</small>`;$('#ring').style.setProperty('--cur',COL[g.color]);$('#dir').classList.toggle('ccw',g.dir<0)}
- const h=v.hand,m=(h.length-1)/2,sp=Math.min(54,(innerWidth-130)/Math.max(h.length-1,1));if(h.length!==2)armed=false;
- $('#hand').innerHTML=play||v.phase==='over'?h.map((id,i)=>{const o=i-m;return card(id,mine?(ok(id)?'ok':'no'):'',`--x:${o*sp}px;--y:${Math.abs(o)**1.7*2.2}px;--r:${o*Math.min(6,36/h.length)}deg;animation-delay:${i*.04}s`)}).join(''):'';
- const cur=play&&v.players.find(p=>p.id===g.turn);
- $('#turn').hidden=!play;$('#turn').className=mine?'mine':'';$('#turn').textContent=!play?'':mine?(g.pend?`Ustiga qo'ying yoki +${g.pend} oling`:g.drew!=null?'Tortilgan kartani tashlang yoki qoldiring':'Sizning navbatingiz'):`${cur.av} ${cur.name} o'ynayapti…`;
- $('#drawb').hidden=!(mine&&g.drew==null);$('#drawb').textContent=g&&g.pend?`+${g.pend} olish`:'Tortish';$('#pass').hidden=!(mine&&g.drew!=null);
- $('#uno').hidden=!(play&&h.length===2);$('#uno').classList.toggle('on',armed);$('#uno').textContent=armed?'UNO! ✓':'UNO!';
- $('#skipb').hidden=!(play&&v.host===v.me&&cur&&!cur.on);
- $('#lobby').hidden=v.phase!=='lobby';
- if(v.phase==='lobby'){const c=$('#codes');if(c.dataset.c!==v.code){c.dataset.c=v.code;c.innerHTML=[...v.code].map((ch,i)=>`<div class="kc"><div class="kf" style="--d:${i*.18+.2}s"><span>${ch}</span></div></div>`).join('')}
-  $('#plist').innerHTML=v.players.map(p=>`<div class="pl ${p.on?'':'off'}">${p.av} ${esc(p.name)}${p.id===v.host?' 👑':''}</div>`).join('');
-  $('#stack').checked=v.rules.stack;$('#stack').disabled=v.host!==v.me;$('#go').hidden=v.host!==v.me;$('#go').disabled=n<2;$('#wait2').hidden=v.host===v.me}
- $('#over').hidden=v.phase!=='over';
- if(v.phase==='over'){const w=v.players.find(p=>p.id===v.winner);$('#ovt').textContent=w.id===v.me?'Siz yutdingiz! 🎉':`${w.av} ${w.name} yutdi!`;$('#score').innerHTML=[...v.players].sort((a,b)=>b.wins-a.wins).map(p=>`<div><span>${p.av} ${esc(p.name)}</span><b>${p.wins} 🏆</b></div>`).join('');$('#again').hidden=v.host!==v.me;$('#wait').hidden=v.host===v.me}
-}
-function onState(m){const old=V;V=m;render();
- if(old&&m.seq===old.seq+1)fx(m.ev);
- if(m.phase==='play'&&m.g.turn===m.me&&(!old||old.phase!=='play'||old.g.turn!==m.me)){beep(660,.12);beep(880,.14,'sine',.05,.1);navigator.vibrate&&navigator.vibrate(60);hap('notificationOccurred','warning')}}
-function connect(){ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/api/ws/'+code);
- ws.onopen=()=>{$('#off').hidden=true;ws.send(JSON.stringify({t:'hi',tok,name,av,init:TG?TG.initData:''}))};
- ws.onmessage=e=>{if(e.data==='pong')return;let m;try{m=JSON.parse(e.data)}catch{return}if(m.t==='err'){toast(m.m);if(!V)home();return}if(m.t==='st'){retry=0;onState(m)}};
- ws.onclose=e=>{if(dead)return;if(e.code===4000)return home('Boshqa oynada ochildi');if(e.code===4001)return home();if(retry>6&&!V)return home('Xona topilmadi');$('#off').hidden=false;setTimeout(()=>{if(!dead)connect()},Math.min(500+retry++*600,4000))}}
-function home(msg){dead=true;V=null;try{ws.close()}catch{}$('#room').hidden=true;$('#home').hidden=false;history.replaceState(null,'','/');if(msg)toast(msg)}
-function enter(c){code=c;dead=false;retry=0;V=null;history.pushState(null,'','/xona/'+c);connect()}
-async function join(c){try{const r=await(await fetch('/api/has/'+c)).json();if(!r.ok)return toast('Bunday xona topilmadi');enter(c)}catch{toast('Server bilan aloqa yo\'q')}}
-function prof(){if(TG)return true;name=$('#nm').value.trim();if(!name){toast('Avval ismingizni yozing');$('#nm').focus();return false}LS('name',name);LS('av',av);return true}
-$('#avs').innerHTML=AVS.map(a=>`<button data-a="${a}" class="${a===av?'on':''}">${a}</button>`).join('');
-$('#avs').onclick=e=>{const b=e.target.closest('button');if(!b)return;av=b.dataset.a;[...$('#avs').children].forEach(x=>x.classList.toggle('on',x===b));beep(500,.05)};
-$('#nm').value=name;if(TG){$('#nm').hidden=true;$('#avs').hidden=true;$('#inv').hidden=false;$('#hello').textContent='Salom, '+name+'!'}
-$('#mk').onclick=async()=>{if(!prof())return;try{enter((await(await fetch('/api/new')).json()).code)}catch{toast('Server bilan aloqa yo\'q')}};
-$('#jn').onclick=()=>{const c=$('#cd').value.trim().toUpperCase();if(!prof())return;if(c.length!==4)return toast('4 harfli kodni yozing');join(c)};
-$('#hand').onclick=e=>{const c=e.target.closest('.c');if(!c||!V||V.phase!=='play')return;const id=+c.dataset.id;
- if(V.g.turn!==V.me||!ok(id)){c.classList.remove('shake');void c.offsetWidth;c.classList.add('shake');beep(140,.1,'sawtooth',.04);return}
- srcRect=c.getBoundingClientRect();if(info(id).c==='w'){pickId=id;$('#pick').hidden=false;return}send({t:'play',c:id,u:armed?1:0});armed=false};
-$('#pick').onclick=e=>{const b=e.target.closest('button');if(!b)return;$('#pick').hidden=true;if(b.dataset.c){send({t:'play',c:pickId,col:b.dataset.c,u:armed?1:0});armed=false}};
-const drawAct=()=>{if(V&&V.phase==='play'&&V.g.turn===V.me&&V.g.drew==null)send({t:'draw'})};
-$('#drawb').onclick=drawAct;$('#deck').onclick=drawAct;$('#pass').onclick=()=>send({t:'pass'});$('#skipb').onclick=()=>send({t:'skip'});
-$('#uno').onclick=()=>{armed=!armed;beep(armed?880:440,.12);render()};
-$('#go').onclick=()=>send({t:'start'});$('#again').onclick=()=>send({t:'start'});$('#stack').onchange=e=>send({t:'rule',stack:e.target.checked});
-const tgl=p=>'https://t.me/'+BOT+'?startapp='+p;
-const link=()=>TG&&BOT?tgl('r_'+code+'_'+ME):location.origin+'/xona/'+code;
-const shareTg=(u,t)=>TG.openTelegramLink('https://t.me/share/url?url='+encodeURIComponent(u)+'&text='+encodeURIComponent(t));
-const copy=async()=>{try{await navigator.clipboard.writeText(link());toast('Havola nusxalandi ✓')}catch{prompt('Havola:',link())}};
-$('#cp').onclick=$('#cp2').onclick=copy;
-$('#sh').onclick=()=>TG&&BOT?shareTg(link(),"Davra: do'stlar bilan karta o'ynaymiz! Xona: "+code):navigator.share?navigator.share({title:'Davra',text:`Davra xonasiga qo'shiling! Kod: ${code}`,url:link()}).catch(()=>{}):copy();
-$('#bk').onclick=()=>home();
-$('#mu').textContent=mute?'🔇':'🔊';$('#mu').onclick=()=>{mute=!mute;LS('mute',mute?'1':'0');$('#mu').textContent=mute?'🔇':'🔊'};
-$('#tray').innerHTML=EMO.map((e,i)=>`<button data-e="${i}">${e}</button>`).join('');$('#em').onclick=()=>$('#tray').hidden=!$('#tray').hidden;
-$('#tray').onclick=e=>{const b=e.target.closest('button');if(b){send({t:'emo',e:+b.dataset.e});$('#tray').hidden=true}};
-setInterval(()=>ws&&ws.readyState===1&&ws.send('ping'),25000);
-let px=0,py=0;addEventListener('pointermove',e=>{px=e.clientX/innerWidth-.5;py=e.clientY/innerHeight-.5});
-(function loop(t){if(!reduce){const T=$('#tbl');T.style.setProperty('--rz',px*8+Math.sin(t/2600)*1.8+'deg');T.style.setProperty('--ry',py*-5+'deg');$('#hand').style.setProperty('--hx',px*16+'px')}requestAnimationFrame(loop)})(0);
-fetch('/api/cfg').then(r=>r.json()).then(c=>BOT=c.bot||'').catch(()=>{});
-if(TG){$('#inv').onclick=()=>BOT?shareTg(tgl('ref_'+ME),"Davra: Telegram'dagi karta o'yinlari. Qo'shiling!"):toast('Bot sozlanmagan');
- fetch('/api/me',{method:'POST',body:TG.initData}).then(r=>r.json()).then(m=>{$('#refs').textContent=m.refs?'Siz taklif qilganlar: '+m.refs:''}).catch(()=>{});
- const sp=(TG.initDataUnsafe.start_param||'').split('_');if(sp[0]==='r'&&/^[A-Z]{4}$/.test(sp[1]||''))join(sp[1])}
-const mm=location.pathname.match(/^\/xona\/([A-Za-z]{4})/);if(mm){$('#cd').value=mm[1].toUpperCase();if(name)join(mm[1].toUpperCase())}
-</script>
+
+<div id="rules" class="ov" hidden><div class="pan"><h2>O'yin qoidalari</h2><div class="rl">
+  <p><b>Maqsad.</b> Qo'lingizdagi barcha kartalarni birinchi bo'lib tashlang. Har kimga 7 tadan karta beriladi.</p>
+  <p><b>Tashlash.</b> Karta stoldagi kartaning rangi yoki raqami (belgisi) bilan bir xil bo'lishi kerak. Rang tanlash kartasi doim tashlanadi.</p>
+  <p><b>Maxsus kartalar.</b> ⊘ keyingi o'yinchini o'tkazadi, ⇄ yo'nalishni almashtiradi, +2 keyingi o'yinchiga 2 karta beradi. Rang tanlash kartasi keyingi rangni belgilaydi.</p>
+  <p><b>+4.</b> Keyingi o'yinchi 4 karta oladi. Uni faqat joriy rangdagi kartangiz bo'lmaganda tashlash to'g'ri. Ishonmasangiz, e'tiroz bildiring: aldagan bo'lsa u 4 ta oladi, halol bo'lsa siz 6 ta olasiz.</p>
+  <p><b>Tortish.</b> Tashlay oladigan kartangiz bo'lmasa, bitta karta torting. U mos kelsa, tashlashingiz yoki qoldirishingiz mumkin.</p>
+  <p><b>UNO!</b> Qo'lingizda bitta karta qolganda UNO deng: 2 ta kartangiz qolganda UNO tugmasini bosib, keyin kartani tashlang. Unutsangiz, keyingi o'yinchi yurishidan oldin kimdir «Ushla!» bossa, 2 ta karta olasiz.</p>
+  <p><b>Ochko.</b> Raund g'olibi boshqalarning qo'lidagi kartalar ochkosini oladi: raqam — o'zi, ⊘ ⇄ +2 — 20, rang tanlash va +4 — 50. Birinchi bo'lib 500 ga yetgan o'yinni yutadi.</p>
+</div><label class="sw"><span>Rang ko'rligi rejimi<small>Kartalarda shakl belgisi ko'rinadi</small></span><input type="checkbox" id="cbt"></label><button class="btn p" id="rlx">Tushunarli</button></div></div>
+
+<div id="fx"></div>
+<canvas id="cf"></canvas>
+<div id="off" hidden>Qayta ulanmoqda…</div>
+<div id="toast" hidden></div>
+<script type="module" src="/app.js"></script>
+</body>
+</html>
