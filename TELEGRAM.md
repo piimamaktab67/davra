@@ -9,4 +9,4 @@
 
 Buyruqlar: `/start`, `/uno`, `/play`, `/help`, `/stat` (faqat admin).
 
-**Muhim:** `wrangler.jsonc` ichidagi `v1` va `v2` migratsiya teglarini o'zgartirmang. Mavjud `Room` Durable Object storage turini deploy tarixingizga mos saqlang. Bu loyiha README'sidagi Durable Object migratsiya eslatmasini o'qing.
+**Muhim:** `wrangler.jsonc` ichidagi `v1`, `v2`, `v3` migratsiya teglarini o'zgartirmang. O'yin xonalari yangi SQLite `RoomSQLite` klassida ishlaydi. Eski `Room` namespace'dagi faol xonalar ko'chirilmaydi; deploydan so'ng yangi xona oching. `Hub` ma'lumotlari saqlanadi. Batafsil ma'lumot README'da.

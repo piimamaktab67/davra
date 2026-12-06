@@ -115,10 +115,14 @@ Maxfiylik sahifasi: `/privacy.html`.
 
 ---
 
-## Muhim: mavjud Cloudflare Durable Object migratsiyasi
+## Cloudflare Free: Durable Objects SQLite tuzatishi
 
-`wrangler.jsonc` dagi migratsiya teglarini almashtirmang va `Room` klassini o'chirmang. Ushbu paket `Room` ni mavjud klass sifatida `v1` da saqlaydi, `Hub` uchun esa `v2` SQLite migratsiyasini belgilaydi. Bu tanlov siz yuborgan deploy logidagi `Cannot apply new-sqlite-class migration to class 'Room' that is already depended on by existing Durable Objects` xatosini hisobga olib qilingan.
+Ushbu paket Cloudflare Workers Free talabiga mos ravishda yangi o'yin xonalari uchun `RoomSQLite` nomli SQLite Durable Object ishlatadi.
 
-Cloudflare Durable Object saqlash turi yaratilgandan keyin o'zgarmaydi. Agar `Room` dastlabki muvaffaqiyatli deployda `new_sqlite_classes` bilan yaratilgan bo'lsa, `v1` dagi `new_classes` ni asl migratsiya bilan moslab `new_sqlite_classes` qilib tiklash kerak. Agar dastlab `new_classes` bilan yaratilgan bo'lsa, hozirgi sozlama mos keladi. Eski `wrangler.jsonc`/`wrangler.toml` nusxasi mavjud bo'lsa, deploydan oldin solishtiring. Storage turini almashtirish yoki namespace'ni o'chirish xona ma'lumotlariga zarar yetkazishi mumkin.
+- `v1` (`Room`, `new_classes`) — eski migratsiya tarixi. Uni o'zgartirmang.
+- `v2` (`Hub`, `new_sqlite_classes`) — foydalanuvchi/referral/statistika ma'lumotlari saqlanadigan SQLite namespace. Uni o'zgartirmang.
+- `v3` (`RoomSQLite`, `new_sqlite_classes`) — yangi o'yin xonalari uchun SQLite namespace.
 
-`Room` va `Hub` migratsiyalarini farqlash muhim: `Hub` SQL jadvallaridan foydalanadi va yangi SQLite Durable Object sifatida yaratiladi; `Room` esa o'yin xonalarining mavjud saqlash namespace'ini davom ettiradi.
+`ROOM` binding endi `RoomSQLite` klassiga ulangan. Eski `Room` klassi kodda va migratsiya tarixida qoldirilgan, lekin yangi so'rovlar unga yuborilmaydi. Cloudflare DO storage backend'ini mavjud klassda joyida almashtirishga ruxsat bermagani uchun bu alohida yangi klass orqali bajariladi.
+
+**Eslatma:** eski `Room` namespace'dagi faol o'yin xonalari `RoomSQLite` ga avtomatik ko'chirilmaydi. Yangilashdan keyin yangi xona yaratish kerak bo'ladi. `Hub` esa o'zining mavjud SQLite namespace'idan foydalanishda davom etadi. `wrangler.jsonc` dagi `v1`, `v2`, `v3` teglarini o'chirmang, qayta nomlamang yoki tartibini o'zgartirmang.

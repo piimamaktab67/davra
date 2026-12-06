@@ -301,3 +301,9 @@ export class Room extends DurableObject {
     await this.arm();
   }
 }
+
+
+// New SQLite-backed room namespace for Workers Free plan.
+// The historical Room class remains exported so the v1 migration history
+// is preserved; all new game-room traffic uses RoomSQLite via env.ROOM.
+export class RoomSQLite extends Room {}

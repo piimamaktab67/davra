@@ -13,7 +13,7 @@
     "bindings": [
       {
         "name": "ROOM",
-        "class_name": "Room"
+        "class_name": "RoomSQLite"
       },
       {
         "name": "HUB",
@@ -32,6 +32,12 @@
       "tag": "v2",
       "new_sqlite_classes": [
         "Hub"
+      ]
+    },
+    {
+      "tag": "v3",
+      "new_sqlite_classes": [
+        "RoomSQLite"
       ]
     }
   ]
