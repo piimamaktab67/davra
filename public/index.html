@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#04191e">
 <title>Davra — do'stlar bilan o'yna</title>
-<meta name="description" content="Davra — do‘stlaring bilan UNO va DOMINO o‘ynaydigan Telegram platformasi. Xona yarat, havolani ulash va birga o‘yna.">
-<meta property="og:title" content="Davra — UNO va DOMINO do‘stlar bilan">
+<meta name="description" content="Davra — do‘stlaring bilan do‘stlaring bilan UNO o‘ynaydigan Telegram platformasi. Xona yarat, havolani ulash va birga o‘yna.">
+<meta property="og:title" content="Davra — UNO do‘stlar bilan">
 <meta property="og:description" content="Xona oching, havolani do'stlarga yuboring va birga o'ynang.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='6' y='2' width='20' height='28' rx='4' fill='%23e0282e' stroke='%23fff' stroke-width='2'/%3E%3Cellipse cx='16' cy='16' rx='6' ry='10' transform='rotate(30 16 16)' fill='%23fff'/%3E%3C/svg%3E">
 <link rel="preload" href="/fonts/lilita.woff2" as="font" type="font/woff2" crossorigin>
@@ -22,14 +22,13 @@
   <header class="brand"><div id="fan" aria-hidden="true"></div><h1 id="logo">Davra</h1><p id="tag">Do‘stlaring bilan o‘yna. Davrani boshlang.</p></header>
   <div class="who"><div class="av" id="avs" role="group" aria-label="Rasm tanlang"></div><input type="text" id="nm" maxlength="14" placeholder="Ismingiz" autocomplete="off" aria-label="Ismingiz"></div>
   <article class="game uno"><div><h2>UNO</h2><p>2–10 o‘yinchi. Do‘stlar bilan yoki botlarga qarshi.</p></div><div class="acts"><button class="btn p" id="mk">Xona ochish</button><button class="btn" id="solo">Botlar bilan</button></div></article>
-  <article class="game domino"><div><h2>Domino</h2><p>Klassik qoidalar, tez raundlar.</p></div><div class="acts"><button class="btn p" id="domino-open">O‘ynash</button></div></article>
   <div class="join"><label for="cd">Do‘st xona kodini yubordimi?</label><div class="row"><input type="text" id="cd" maxlength="4" placeholder="KOD" autocomplete="off"><button class="btn" id="jn">Kirish</button></div></div>
  </section>
  <section class="page" id="pg-top" aria-label="Reyting">
   <h2>Reyting</h2><p>Eng ko‘p yutgan o‘yinchilar.</p>
   <article class="social-card leader-card">
    <div class="leader-head"><b>Peshqadamlar</b><button class="link" id="lb-refresh">Yangilash</button></div>
-   <div class="leader-filters"><select id="lb-game"><option value="all">Barcha o‘yinlar</option><option value="uno">UNO</option><option value="domino">DOMINO</option></select><select id="lb-period"><option value="week">Haftalik</option><option value="all">Umumiy</option></select></div>
+   <div class="leader-filters"><select id="lb-period" aria-label="Reyting davri"><option value="week">Haftalik</option><option value="all">Umumiy</option></select></div>
    <div id="leaderboard-list" class="leaderboard-list"><small>Reyting yuklanmoqda…</small></div>
   </article>
  </section>
@@ -58,7 +57,7 @@
  <button data-tab="friends"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3.3 2.8-5 5.5-5s4.9 1.7 5.5 5M16 5.2a3.2 3.2 0 0 1 0 5.6M17.5 14.3c1.7.5 3 2 3.5 4.7"/></svg>Do‘stlar</button>
  <button data-tab="me"><svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c.8-4 3.5-6 7-6s6.2 2 7 6"/></svg>Profil</button>
 </nav>
-<section id="social" hidden></section>
+
 </main>
 
 <div id="room" hidden>
@@ -129,6 +128,5 @@
 <div id="toast" hidden></div>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script type="module" src="/app.js"></script>
-<script type="module" src="/shell.js"></script>
 </body>
 </html>

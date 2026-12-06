@@ -7,8 +7,9 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const LS = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch {} };
 const SS = (k, v) => { try { if (v === undefined) return sessionStorage.getItem(k); sessionStorage.setItem(k, v); } catch {} };
-const TG = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null;
-const TG_USER = TG && TG.initDataUnsafe ? TG.initDataUnsafe.user : null;
+const TG = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+const TG_INIT = TG && typeof TG.initData === 'string' ? TG.initData : '';
+const TG_USER = TG_INIT && TG && TG.initDataUnsafe ? TG.initDataUnsafe.user : null;
 const ME = TG_USER && TG_USER.id ? Number(TG_USER.id) : 0;
 let BOT = '';
 if (TG) {
@@ -155,7 +156,7 @@ function dirSVG(dir) {
 
 function render(first) {
   const v = V;
-  $('#home').hidden = true; $('#room').hidden = false; $('#code').textContent = v.code;
+  $('#home').hidden = true; $('#room').hidden = false; $('#tabs').hidden = true; $('#code').textContent = v.code;
   $('#table').classList.toggle('lob', v.phase === 'lobby');
   renderSeats(); renderPile(); renderHand(first); renderMe(); renderHUD(); renderLobby(); renderOver();
 }
@@ -401,20 +402,37 @@ function onState(m) {
 }
 function connect() {
   fresh = true;
-  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/ws/' + code);
-  ws.onopen = () => { $('#off').hidden = true; ws.send(JSON.stringify({ t: 'hi', tok, name, av, init: TG ? TG.initData : '' })); };
-  ws.onmessage = e => {
+  if (dead || !code) return;
+  if (ws && (ws.readyState === WebSocket.CONNECTING || ws.readyState === WebSocket.OPEN)) return;
+  const endpoint = new URL(`/api/ws/${encodeURIComponent(code)}`, location.origin);
+  endpoint.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const socket = new WebSocket(endpoint.toString());
+  ws = socket;
+  const connectionTimer = setTimeout(() => { if (socket.readyState === WebSocket.CONNECTING) socket.close(); }, 12000);
+  socket.onopen = () => {
+    clearTimeout(connectionTimer);
+    if (ws !== socket || dead) return socket.close(1000, 'stale-connection');
+    $('#off').hidden = true;
+    socket.send(JSON.stringify({ t: 'hi', tok, name, av, init: TG_INIT }));
+  };
+  socket.onmessage = e => {
+    if (ws !== socket) return;
     if (e.data === 'pong') return; let m; try { m = JSON.parse(e.data); } catch { return; }
     if (m.t === 'err') { toast(m.m); sfx.nope(); if (!V) home(); return; }
-    if (m.t === 'st') { retry = 0; try { onState(m); } catch (err) { console.error(err); } }
+    if (m.t === 'st') { retry = 0; $('#off').hidden = true; try { onState(m); } catch (err) { console.error(err); } }
   };
-  ws.onclose = e => {
-    if (dead) return;
-    if (e.code === 4000) return home('Boshqa oynada ochildi');
-    if (e.code === 4001 || e.code === 4003) return home();
-    if (e.code === 4002) return home('Xonadan chiqarildingiz');
-    if (retry > 6 && !V) return home('Xona topilmadi');
-    $('#off').hidden = false; setTimeout(() => { if (!dead) connect(); }, Math.min(500 + retry++ * 600, 4000));
+  socket.onerror = () => { if (ws === socket && !dead) $('#off').hidden = false; };
+  socket.onclose = e => {
+    clearTimeout(connectionTimer);
+    if (ws !== socket || dead) return;
+    ws = null;
+    if (e.code === 4000) return home('Bu akkaunt boshqa oynada ochildi.');
+    if (e.code === 4001) return home('Xona to‘la.');
+    if (e.code === 4002) return home('Xonadan chiqarildingiz.');
+    if (e.code === 4003) return home('Telegram sessiyasi tasdiqlanmadi. Ilovani Telegram ichidan qayta oching.');
+    if (retry > 8 && !V) return home('Serverga ulanish amalga oshmadi. Internetni tekshirib, qayta urinib ko‘ring.');
+    $('#off').hidden = false;
+    setTimeout(() => { if (!dead && (!ws || ws.readyState > 1)) connect(); }, Math.min(700 + retry++ * 550, 5000));
   };
 }
 function resetRoom() {
@@ -423,7 +441,7 @@ function resetRoom() {
   for (const id of ['#lobby', '#pick', '#over']) $(id).hidden = id !== '#lobby'; $('#table').classList.add('lob'); armed = false;
 }
 function home(msg) {
-  dead = true; V = null; try { ws.close(); } catch {} resetRoom(); $('#room').hidden = true; $('#home').hidden = false; history.replaceState(null, '', '/'); if (TG && TG.BackButton) TG.BackButton.hide(); if (msg) toast(msg);
+  dead = true; V = null; try { ws && ws.close(1000, 'leave-room'); } catch {} resetRoom(); $('#room').hidden = true; $('#home').hidden = false; $('#tabs').hidden = false; history.replaceState(null, '', '/'); if (TG && TG.BackButton) TG.BackButton.hide(); if (msg) toast(msg);
 }
 function enter(c) { code = c; dead = false; retry = 0; V = null; resetRoom(); history.pushState(null, '', '/xona/' + c); if (TG && TG.BackButton) TG.BackButton.show(); connect(); }
 async function join(c) {
@@ -434,7 +452,7 @@ async function create(solo) {
   try { autoSolo = solo; const r = await fetch('/api/new'); const j = await r.json(); if (!r.ok || !j.code) throw new Error(j.error || 'Xona yaratilmadi'); enter(j.code); } catch (e) { autoSolo = false; toast(e.message || "Server bilan aloqa yo'q"); }
 }
 function prof() {
-  if (TG) return true;
+  if (TG_INIT) return true;
   name = $('#nm').value.trim();
   if (!name) { toast('Avval ismingizni yozing'); $('#nm').focus(); return false; }
   LS('name', name); LS('av', av); return true;
@@ -446,7 +464,6 @@ $('#avs').innerHTML = AVS.map(a => `<button data-a="${a}" class="${a === av ? 'o
 $('#avs').onclick = e => { const b = e.target.closest('button'); if (!b) return; av = b.dataset.a; [...$('#avs').children].forEach(x => x.classList.toggle('on', x === b)); sfx.tap(); };
 $('#nm').value = name;
 $('#mk').onclick = () => { AC(); create(false); };
-$('#domino-open').onclick = () => { if (!prof()) return; location.href = '/domino.html'; };
 $('#adminOpen').onclick = () => { location.href = '/admin.html'; };
 $('#solo').onclick = () => { AC(); create(true); };
 $('#jn').onclick = () => { AC(); const c = $('#cd').value.trim().toUpperCase(); if (!prof()) return; if (c.length !== 4) return toast('4 harfli kodni yozing'); join(c); };
@@ -501,16 +518,31 @@ async function loadLeaderboard() {
   const list = $('#leaderboard-list'); if (!list) return;
   list.innerHTML = '<small>Reyting yuklanmoqda…</small>';
   try {
-    const game = $('#lb-game').value, period = $('#lb-period').value;
-    const r = await fetch(`/api/leaderboard?game=${encodeURIComponent(game)}&period=${encodeURIComponent(period)}&limit=5`);
+    const period = $('#lb-period').value;
+    const r = await fetch(`/api/leaderboard?period=${encodeURIComponent(period)}&limit=10`, { cache: 'no-store' });
     const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Reyting yuklanmadi');
     list.innerHTML = d.rows.length ? d.rows.map((x,i) => `<div class="leader-row"><span class="leader-rank">${['🥇','🥈','🥉'][i] || (i+1)+'.'}</span><span class="leader-name"><b>${esc(x.name || 'O‘yinchi')}</b><small>${x.games} ta o‘yin · ${x.wins} g‘alaba</small></span><strong>${x.wins}</strong></div>`).join('') : '<small>Hali natijalar yo‘q. Birinchi bo‘lib reytingni boshlang!</small>';
   } catch { list.innerHTML = '<small>Reytingni hozir yuklab bo‘lmadi.</small>'; }
 }
 $('#lb-refresh').onclick = loadLeaderboard;
-$('#lb-game').onchange = loadLeaderboard; $('#lb-period').onchange = loadLeaderboard;
+$('#lb-period').onchange = loadLeaderboard;
+
+// The tab controller lives here (not in a competing module) so its first render cannot race handlers.
+const tabButtons = [...document.querySelectorAll('#tabs [data-tab]')];
+function showTab(tab, haptic = false) {
+  tabButtons.forEach(b => { const active = b.dataset.tab === tab; b.classList.toggle('on', active); b.setAttribute('aria-current', active ? 'page' : 'false'); });
+  document.querySelectorAll('.page').forEach(p => p.classList.toggle('on', p.id === `pg-${tab}`));
+  const pages = document.querySelector('.pages'); if (pages) pages.scrollTop = 0;
+  SS('tab', tab);
+  if (tab === 'top') loadLeaderboard();
+  if (haptic && TG?.HapticFeedback) { try { TG.HapticFeedback.selectionChanged(); } catch {} }
+}
+tabButtons.forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab, true)));
+let initialTab = SS('tab') || 'play'; if (!tabButtons.some(b => b.dataset.tab === initialTab)) initialTab = 'play';
+showTab(initialTab);
+// Public rankings are available without requiring a Telegram profile session.
+loadLeaderboard();
 function showSocial(m) {
-  $('#social').hidden = false;
   $('#profile-name').textContent = m.name || 'Davra o‘yinchisi';
   $('#profile-handle').textContent = m.username ? '@' + m.username : 'Davra a’zosi';
   $('#profile-avatar').textContent = AVS[Number(m.id || ME) % AVS.length];
@@ -544,28 +576,28 @@ addEventListener('keydown', e => { if (e.key === 'Escape') { $('#rules').hidden 
 setInterval(() => ws && ws.readyState === 1 && ws.send('ping'), 25000);
 addEventListener('popstate', () => { if (!dead) home(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !dead && (!ws || ws.readyState > 1)) connect(); });
+if (TG?.onEvent) { try { TG.onEvent('activated', () => { if (!dead && (!ws || ws.readyState > 1)) connect(); }); } catch {} }
 addEventListener('online', () => { if (!dead && (!ws || ws.readyState > 1)) connect(); });
 let rz = 0; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (V) { renderSeats(); renderHand(false); } }, 120); });
 
 // Telegram Mini App: identity comes from signed initData, never from initDataUnsafe alone.
 fetch('/api/cfg').then(r => r.json()).then(c => { BOT = c.bot || ''; }).catch(() => {});
-if (TG) {
+if (TG_INIT) {
+  document.body.classList.add('tg');
   $('#nm').hidden = true;
   $('#avs').hidden = true;
   $('#invite').hidden = false;
   if (TG.BackButton) TG.BackButton.onClick(() => { if (!dead) home(); });
   $('#invite').onclick = () => {
     if (!BOT || !ME) return toast('Bot sozlanmagan');
-    shareTelegram(tgLink('ref_' + ME), "Davra'ga qo'shiling — do'stlar bilan UNO va DOMINO o'ynang!");
+    shareTelegram(tgLink('ref_' + ME), "Davra'ga qo'shiling — do'stlar bilan UNO o'ynang!");
   };
-  fetch('/api/me', { method: 'POST', body: TG.initData })
+  fetch('/api/me', { method: 'POST', body: TG_INIT })
     .then(r => { if (!r.ok) throw new Error('Telegram auth failed'); return r.json(); })
     .then(m => { showSocial(m); if (m.refs) { $('#refs').textContent = 'Siz taklif qilganlar: ' + m.refs; $('#refs').hidden = false; } if (m.isAdmin) $('#adminOpen').hidden = false; })
-    .catch(() => {});
-  const startParam = (TG.initDataUnsafe && TG.initDataUnsafe.start_param) || '';
-  const dominoParam = startParam.match(/^d_([A-Z]{4})(?:_\d+)?$/);
-  if (dominoParam) location.replace('/domino.html?room=' + dominoParam[1]);
-  if (startParam === 'admin') location.replace('/admin.html');
+    .catch(err => { console.warn('Telegram profile could not be loaded:', err); });
+  const startParam = TG_INIT && (TG.initDataUnsafe && TG.initDataUnsafe.start_param) || '';
+    if (startParam === 'admin') location.replace('/admin.html');
   const roomParam = startParam.match(/^r_([A-Z]{4})(?:_\d+)?$/);
   if (roomParam) join(roomParam[1]);
 }

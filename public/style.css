@@ -233,7 +233,6 @@ label.sw input:checked{background:var(--g)}label.sw input:checked::after{transfo
 .game{display:grid;gap:16px;padding:18px;border-radius:var(--rl);border:1.5px solid #ffffff2a;overflow:hidden;box-shadow:0 16px 36px #0006;position:relative}
 .game h2{font:400 36px/1 var(--display);margin:0 0 6px;color:#fff;text-shadow:0 3px 0 #0005}.game p{margin:0;color:#ffffffd0}
 .game.uno{background:linear-gradient(135deg,#8c1015,#e0282e 58%,#f08a24)}
-.game.domino{background:linear-gradient(135deg,#052a33,#0e5360 62%,#1c7d8c)}
 .game .acts{display:flex;gap:10px}.game .acts .btn{flex:1;padding:13px 10px}
 .join{display:grid;gap:8px}.join label{color:var(--muted);font-size:14px}
 .note{color:var(--muted);font-size:13px;margin:0}.steps{margin:10px 0 0;padding-left:20px;display:grid;gap:6px;color:var(--text)}
@@ -243,3 +242,14 @@ body.tg .tg-off{display:none}
 #tabs svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 #tabs button.on{background:var(--gold);color:#2b1a00}
 @media(prefers-reduced-motion:reduce){.page.on{animation:none}}
+
+/* Desktop and small-window polish for the tabbed home shell. */
+#home.shell{background:radial-gradient(ellipse 70% 50% at 50% 15%,#f6b93b22,transparent 70%),radial-gradient(ellipse 110% 90% at 50% 25%,#0f5866,#08323c 55%,#031418)}
+.pages{width:100%;scrollbar-width:thin;scrollbar-color:#f6b93b55 transparent}
+.page{width:min(520px,100%)}
+.game.uno{min-height:180px;align-content:space-between}
+.game .acts{flex-wrap:wrap}
+.leader-card{min-height:160px}
+.leader-filters select{min-height:40px}
+#tabs{width:min(520px,calc(100% - 28px))}
+@media(min-width:760px){.pages{padding-top:28px}.page{width:min(520px,calc(100% - 40px))}.brand #fan{height:128px}.game.uno{min-height:190px}.social-card{padding:20px}}

@@ -18,10 +18,6 @@
       {
         "name": "HUB",
         "class_name": "Hub"
-      },
-      {
-        "name": "DOMINO",
-        "class_name": "DominoRoom"
       }
     ]
   },
@@ -50,6 +46,12 @@
     {
       "tag": "v4",
       "new_sqlite_classes": [
+        "DominoRoom"
+      ]
+    },
+    {
+      "tag": "v5",
+      "deleted_classes": [
         "DominoRoom"
       ]
     }
