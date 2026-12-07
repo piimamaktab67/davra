@@ -478,8 +478,8 @@ function prof() {
 // ======================= BOSHQARUV =======================
 $('#fan').innerHTML = [[13, -30], [44, -15], [100, 0], [73, 15], [96, 30]].map(([id, a], i) => cardHTML(id, '', `style="--a:${a}deg;--d:${i * .08}s"`)).join('');
 $('#avs').innerHTML = AVS.map(a => `<button data-a="${a}" class="${a === av ? 'on' : ''}" aria-label="Personaj ${a}">${a}</button>`).join('');
-$('#topbar-avatar').textContent = av;
-$('#avs').onclick = e => { const b = e.target.closest('button'); if (!b) return; av = b.dataset.a; [...$('#avs').children].forEach(x => x.classList.toggle('on', x === b)); $('#topbar-avatar').textContent = av; sfx.tap(); };
+if ($('#topbar-avatar')) $('#topbar-avatar').textContent = av;
+$('#avs').onclick = e => { const b = e.target.closest('button'); if (!b) return; av = b.dataset.a; [...$('#avs').children].forEach(x => x.classList.toggle('on', x === b)); if ($('#topbar-avatar')) $('#topbar-avatar').textContent = av; sfx.tap(); };
 $('#nm').value = name;
 $('#mk').onclick = () => { AC(); create(false); };
 $('#adminOpen').onclick = () => { location.href = '/admin.html'; };
@@ -599,13 +599,13 @@ function showTab(tab, haptic = false) {
   tabButtons.forEach(b => { const active = b.dataset.tab === tab; b.classList.toggle('on', active); b.setAttribute('aria-current', active ? 'page' : 'false'); });
   document.querySelectorAll('.page').forEach(p => p.classList.toggle('on', p.id === `pg-${tab}`));
   const pages = document.querySelector('.pages'); if (pages) pages.scrollTop = 0;
-  $('#topbar-section').textContent = tabTitles[tab];
+  if ($('#topbar-section')) $('#topbar-section').textContent = tabTitles[tab];
   SS('tab', tab);
   if (tab === 'top') loadLeaderboard();
   if (tab === 'friends') { loadClubs().catch(e => toast(e.message)); }
   if (tab === 'tournaments') { loadTournaments().catch(e => toast(e.message)); loadEvents(); }
   if (tab === 'shop') loadShop().catch(e => toast(e.message));
-  if (tab === 'me' && profileData) $('#topbar-avatar').textContent = AVS[Number(profileData.id || ME) % AVS.length];
+  if (tab === 'me' && profileData && $('#topbar-avatar')) $('#topbar-avatar').textContent = AVS[Number(profileData.id || ME) % AVS.length];
   if (haptic && TG?.HapticFeedback) { try { TG.HapticFeedback.selectionChanged(); } catch {} }
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b && !b.closest('#tabs')) showTab(b.dataset.tab, true); });
@@ -718,7 +718,7 @@ function showSocial(m) {
   $('#profile-handle').textContent = m.username ? '@' + m.username : `Davra ID: DV-${m.publicCode || '--------'}`;
   $('#share-profile').hidden = !m.publicCode;
   $('#profile-avatar').textContent = AVS[Number(m.id || ME) % AVS.length];
-  $('#topbar-avatar').textContent = AVS[Number(m.id || ME) % AVS.length];
+  if ($('#topbar-avatar')) $('#topbar-avatar').textContent = AVS[Number(m.id || ME) % AVS.length];
   $('#p-games').textContent = Number(m.games || 0).toLocaleString('uz-UZ');
   $('#p-wins').textContent = Number(m.wins || 0).toLocaleString('uz-UZ');
   $('#p-refs').textContent = Number(m.refs || 0).toLocaleString('uz-UZ');

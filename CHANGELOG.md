@@ -1,3 +1,15 @@
+# Changelog
+
+## V2 visual restoration (2026-12-07)
+- Restored the original V2 `public/index.html`, `public/style.css`, and `public/admin.css` visual foundation.
+- Removed the later V3/V4 sidebar workspace and slate/mint design overrides from the player app.
+- Kept the current application controller and backend features, while making the optional V3 topbar references safe when the V2 layout is active.
+- Integrated the random-matchmaking entry and progress panel into the original UNO home card.
+- Added the Stars cosmetic shop as a V2-style page and navigation item.
+- Added the 4/8/16 tournament capacity selector to the original tournament creation card.
+- Kept the Stars admin controls and purchase terms page.
+- Added matching V2 teal/gold styles for the shop, matchmaking status and bracket details.
+
 # Davra V4 — changelog
 
 ## Product UI

@@ -1,3 +1,9 @@
+# Davra — V2 visual restoration + current platform features
+
+> **Visual baseline:** The player app and admin panel intentionally use the original Davra V2 visual system: deep teal/ikat background, Lilita One + Manrope typography, gold active states, rounded social cards and the original centered UNO home screen. The V3/V4 sidebar workspace and slate/mint redesign are not used.
+>
+> **Feature layer:** This build keeps the current server-side features from the latest platform code, including room lifecycle controls, random matchmaking, tournaments, clubs, XP/progression, referral/challenges, cosmetics and Telegram Stars store. The store and random matchmaking pages are integrated into the restored V2 interface.
+
 # DAVRA V4 — UNO Social Platform
 
 Davra — Telegram ichida va oddiy brauzerda do‘stlar bilan UNO o‘ynash, musobaqalashish va natijalarni ulashish platformasi. V4’da xona hayotiy sikli, random matchmaking, kosmetika do‘koni va to‘lov xavfsizligi mustahkamlangan; desktop va mobil interfeys ham qayta tartiblangan; admin panel asosiy ilovaning bir xil rang, shrift, kartochka va tugma tizimidan foydalanadi. Turnir sig‘imi endi foydalanuvchi tanloviga va SQLite’dagi server holatiga bog‘langan. Joriy versiyada faqat UNO o‘yini mavjud; DOMINO moduli va unga tegishli ishga tushadigan kod olib tashlangan.
