@@ -1,22 +1,32 @@
-# DAVRA 2.0 — Telegram Mini App va UNO multiplayer
+# DAVRA V4 — UNO Social Platform
 
-Davra — Telegram ichida va oddiy brauzerda do‘stlar bilan UNO o‘ynash, musobaqalashish va natijalarni ulashish platformasi. Joriy versiyada faqat UNO o‘yini mavjud; DOMINO moduli va unga tegishli ishga tushadigan kod olib tashlangan.
+Davra — Telegram ichida va oddiy brauzerda do‘stlar bilan UNO o‘ynash, musobaqalashish va natijalarni ulashish platformasi. V4’da xona hayotiy sikli, random matchmaking, kosmetika do‘koni va to‘lov xavfsizligi mustahkamlangan; desktop va mobil interfeys ham qayta tartiblangan; admin panel asosiy ilovaning bir xil rang, shrift, kartochka va tugma tizimidan foydalanadi. Turnir sig‘imi endi foydalanuvchi tanloviga va SQLite’dagi server holatiga bog‘langan. Joriy versiyada faqat UNO o‘yini mavjud; DOMINO moduli va unga tegishli ishga tushadigan kod olib tashlangan.
+
+## V4 funksiyalari va ishlash siyosati
+- Desktop: doimiy yon navigatsiya, yuqori kontekst paneli, keng kontent maydoni va 2 ustunli ijtimoiy sahifalar.
+- Mobil: pastki navigatsiya, xavfsiz ekran chetlari, tor ekranlarda qayta oqimlanadigan formalar va bracket.
+- Yagona dizayn tizimi: navy/petrol sirtlar, mint aksent, Manrope tipografik ierarxiyasi, izchil radius/border/focus holatlari. UNO kartalarining o‘ziga xos rangli ko‘rinishi saqlangan.
+- Turnirlar: 4/8/16 sig‘im tanlovi, to‘lish indikatori, serverda sig‘im tekshiruvi, haqiqiy round bracket va aniq boshlash sharti.
 
 ## Platforma tarkibi
 
 ### UNO va xonalar
 - 2–10 o‘yinchili xonalar, xona kodi, Telegram deep-link va qayta ulanish.
 - Yakka mashg‘ulot uchun bot raqiblar. Botga qarshi o‘yinlar global raqobat reytingiga kiritilmaydi.
+- Random matchmaking: ikki haqiqiy Telegram foydalanuvchisi reyting yaqinligiga ko‘ra juftlanadi. Navbat 3 daqiqada tugaydi; reyting farqi kutish davomida bosqichma-bosqich kengayadi. Faol navbatdagi foydalanuvchilar status tekshirayotgan paytda ham server mos juftliklarni qidirishda davom etadi. Match xonasi 90 soniyada ishga tushmasa bekor qilinadi; orphan match yozuvlari ham keyingi queue/status so‘rovida tozalanadi.
 - Challenge xonalari faqat taklif qiluvchi va belgilangan raqib (yoki ochiq challenge’da birinchi qabul qiluvchi) uchun.
 - Tomoshabin rejimi alohida ulanish turi: tomoshabin o‘yinchi o‘rnini egallamaydi, kartalar qo‘lini yoki sessiya tokenlarini olmaydi.
-- Yangi, hech kim kirmagan xona 5 daqiqada tozalanadi. Oxirgi o‘yinchi chiqqach, qayta ulanish uchun 10 soniya beriladi.
+- Yangi, hech kim ulanmagan xona 5 daqiqada yopiladi. Barcha o‘yinchilar server tomonidan uzilgan deb aniqlangach, xona 10 soniyada yopiladi. Bitta o‘yinchi uzilib, boshqa o‘yinchi onlayn qolsa, uzilgan o‘yinchiga 30 soniya qayta ulanish vaqti beriladi; keyin u xonadan chiqariladi.
+- Faol foydalanuvchilar xonani cheksiz ushlab turmasligi uchun harakatsizlik chegarasi bor: lobby 10 daqiqa, jonli o‘yin 20 daqiqa, natija oynasi 5 daqiqa. Har bir haqiqiy o‘yin/boshqaruv harakati tegishli muddatni yangilaydi; ping/pong heartbeat muddatni uzaytirmaydi.
+- Toza WebSocket uzilishi darhol qayd etiladi. Aloqa uzilib, `close` hodisasi kelmagan holatlarda heartbeat 45 soniyagacha uzilishni aniqlaydi; shundan keyin 30 soniyalik qayta ulanish muddati boshlanadi. Shu sababli kutilmagan internet uzilishida chiqarish vaqti aniqlashdan keyin 30 soniya, odatda uzilish boshlanganidan taxminan 75 soniyagacha bo‘lishi mumkin.
+- Tomoshabinlar xonaning faol o‘yinchisi hisoblanmaydi va o‘yinchilar yo‘qligida xonani ochiq ushlab turmaydi.
 
 ### Profil, progress va raqobat
 - Maxfiy Telegram raqamli ID o‘rniga ommaviy **Davra ID** (`DV-XXXXXXXX`) va ulashiladigan profil.
 - XP, daraja, Bronze–Legend ligalari, mavsumiy Elo reytingi.
-- Haftalik va umumiy reyting; faqat server tasdiqlagan insonlararo o‘yinlar raqobat reytingiga ta’sir qiladi.
+- Haftalik va mavsumiy raqobat reytingi; Elo faqat rasmiy random matchmaking uchrashuvlarida o‘zgaradi. Do‘stlar xonasi, bot mashg‘uloti va oddiy challenge orqali reytingni sun’iy oshirib bo‘lmaydi. Barcha haqiqiy insonlararo o‘yinlar XP va referral faolligiga hissa qo‘shadi.
 - Birinchi o‘yin, birinchi g‘alaba, ketma-ket faollik, do‘st taklifi, klub va turnir yutuqlari.
-- Kunlik vazifalar, streak va XP bilan ochiladigan kosmetik ramka, stol va karta dizaynlari.
+- Kunlik vazifalar, streak va XP bilan ochiladigan kosmetik ramka, stol va karta dizaynlari. Eski akkauntlarda avval yig‘ilgan XP bo‘yicha kosmetikalar profil yuklanganda ham orqaga qarab ochiladi.
 - Do‘stlar bilan o‘zaro statistika (Rival System).
 
 ### Ijtimoiy va viral vositalar
@@ -26,22 +36,31 @@ Davra — Telegram ichida va oddiy brauzerda do‘stlar bilan UNO o‘ynash, mus
 - Profilni ulashish, o‘yin natijasining Davra posterini yaratish, Telegram Story yoki tayyor xabar orqali ulashish. Telegram `shareMessage` (Mini App API 8.0+) va `shareToStory` (7.8+) qo‘llanmasa, oddiy Telegram ulashish havolasiga qaytadi.
 - Bot inline rejimi: istalgan chatda `@BOT_USERNAME` orqali UNO xona, challenge yoki profil havolasini yuborish.
 
+### Do‘kon va Telegram Stars
+- Katalogda 16 ta kosmetika: profil ramkalari, UNO stollari va karta ko‘rinishlari. Bepul, XP bilan ochiladigan va Telegram Stars narxli turlar mavjud.
+- Stars do‘koni xavfsizlik uchun default o‘chiq (`stars_shop_enabled=0`). Admin paneldan yoqilgandagina oddiy foydalanuvchi xarid qilishi mumkin.
+- Xarid XTR invoice, `pre_checkout_query` tekshiruvi va `successful_payment` tasdig‘i orqali yakunlanadi. Buyurtma valyutasi, miqdori, muddati, foydalanuvchisi va Telegram charge ID tekshiriladi; takroriy charge ID qayta ishlatilmaydi.
+- Telegram to‘lov yangilanishlari webhook ichida sinxron yakunlanadi; vaqtinchalik server xatosida webhook 500 qaytarib Telegram qayta yuborishiga imkon beradi. Xarid qilinmagan mahsulot hech qachon mijoz tomoni callback’i bilangina berilmaydi.
+- Admin katalogdagi barcha kosmetikani o‘z hisobiga bepul olishi va mavjud foydalanuvchiga Telegram ID orqali bepul sovg‘a qilishi mumkin. Admin panel Stars savdosini yoqish/o‘chirish, buyurtmalarni ko‘rish va Telegram Stars to‘lovini qaytarishni ham qo‘llaydi.
+- Xarid shartlarida voyaga yetmagan foydalanuvchining ota-ona yoki qonuniy vasiy roziligi talab etiladi. Rozilik avtomatik tekshirilmaydi; foydalanuvchi xarid oynasida tasdiqlaydi.
+
 ### Klublar va musobaqalar
 - 30 nafargacha a’zoli klublar, taklif kodi, sardor, a’zoni chiqarish va klubni yopish.
-- 4, 8 yoki 16 kishilik UNO turnirlari: ro‘yxatdan o‘tish, bosqichlar, uchrashuv xonalari va chempion.
+- 4, 8 yoki 16 kishilik UNO turnirlari: ro‘yxatdan o‘tish, bosqichlar, uchrashuv xonalari va chempion. Sig‘im SQLite’da saqlanadi; turnir aynan shu miqdor to‘lgandagina boshlanadi.
 - Turnir havolasi orqali kirish va o‘z uchrashuviga tez o‘tish.
 - Platforma tadbirlari va vaqtli e’lonlar.
 
 ### Telegram bot
-- `/start`, `/games`, `/uno`, `/profile`, `/leaderboard`, `/tournaments`, `/club`, `/challenge`, `/events`, `/help`.
+- `/start`, `/games`, `/uno`, `/random`, `/shop`, `/terms`, `/paysupport`, `/profile`, `/leaderboard`, `/tournaments`, `/club`, `/challenge`, `/events`, `/help`.
 - Admin: `/admin`, `/stats`, `/stat`, `/ban`, `/unban`, `/announce`, `/maintenance`.
-- Mini App menyu tugmasi, inline query va o‘yin xabarnomalari.
+- Mini App menyu tugmasi, inline query, random raqib qidiruvi, do‘kon va to‘lov xabarnomalari.
 
 ### Admin panel
 - DAU/WAU/MAU, ro‘yxatdan o‘tishlar, o‘yinlar, faol xonalar, klublar, turnirlar va referral konversiyasi.
 - Foydalanuvchini qidirish va cheklash, xonalarni ko‘rish/yopish, texnik tanaffus.
 - E’lonlar, platforma tadbirlari, admin amallari jurnali.
 - Yangi UNO xonalari uchun bot qiyinligi (Oson/O‘rtacha/Qiyin) va standart qoidalarni boshqarish.
+- Stars do‘koni uchun savdoni yoqish/o‘chirish, xaridlarni ko‘rish, to‘lovni qaytarish va istalgan mavjud foydalanuvchiga kosmetika sovg‘a qilish.
 - Admin interfeysi asosiy Davra dizayn tizimi bilan bir xil.
 
 ## Texnik arxitektura
@@ -98,7 +117,7 @@ Bot buyruqlari: `/admin`, `/stats`, `/stat`, `/ban TELEGRAM_ID`, `/unban TELEGRA
 `v1`–`v4` taglarini o‘zgartirmang, qayta nomlamang yoki o‘chirmang. `v5` Cloudflare deploy qilinganda eski Domino Durable Object ma’lumotlarini qaytarib bo‘lmaydigan tarzda o‘chiradi. Hub ichidagi yangi jadvallar/maydonlar mavjud ma’lumotlarni saqlagan holda avtomatik qo‘shiladi.
 
 ## Test va lokal ishga tushirish
-Node.js 20+ tavsiya qilinadi.
+Node.js 20+ tavsiya qilinadi. Testlar `npm test` orqali bajariladi. Turnir sig‘imi uchun yangi `capacity` ustuni Hub ishga tushganda additive tarzda qo‘shiladi; oldingi turnirlar moslik uchun 16 o‘yinchilik deb belgilanadi.
 
 ```bash
 npm install

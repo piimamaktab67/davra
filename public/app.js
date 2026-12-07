@@ -20,6 +20,7 @@ const tok = SS('tok') || (() => { const t = (crypto.randomUUID ? crypto.randomUU
 
 let name = TG_USER ? ([TG_USER.first_name, TG_USER.last_name].filter(Boolean).join(' ').slice(0, 14) || 'Mehmon') : (LS('name') || ''), av = TG_USER ? AVS[ME % AVS.length] : (LS('av') || AVS[0]), ws, code, V, mute = LS('mute') === '1', retry = 0, dead = true, fresh = true;
 let armed = false, pickId = null, srcRect = null, srcId = 0, srcAt = 0, autoSolo = false, watchMode = false, profileData = null;
+let matchmakingTimer = 0, matchmakingBusy = false, lastPongAt = 0, shopCatalogData = null, shopFilter = 'all';
 
 document.body.classList.toggle('cb', LS('cb') === '1');
 $('#cbt').checked = LS('cb') === '1';
@@ -169,12 +170,13 @@ function renderSeats() {
     const a = Math.PI / 2 + 2 * Math.PI * (i + (k >= 0 ? 1 : 0)) / n, x = 50 + R * Math.cos(a), y = 50 + 41 * Math.sin(a);
     const id = 's-' + p.id; keep.add(id);
     let el = document.getElementById(id);
-    if (!el) { box.insertAdjacentHTML('beforeend', `<div class="seat" id="${id}"><div class="char"><div class="hd"><span class="e"></span></div><div class="sh"></div><em class="cnt"></em></div><div class="fan"></div><div class="sname"></div></div>`); el = box.lastElementChild; }
+    if (!el) { box.insertAdjacentHTML('beforeend', `<div class="seat" id="${id}"><div class="char"><div class="hd"><span class="e"></span></div><div class="sh"></div><em class="cnt"></em></div><div class="fan"></div><div class="sname"><span class="seat-name"></span><small class="seat-offline-count" hidden></small></div></div>`); el = box.lastElementChild; }
     el.style.left = x.toFixed(2) + '%'; el.style.top = y.toFixed(2) + '%'; el.style.setProperty('--pc', pcol(p.id));
     el.classList.toggle('on', v.phase === 'play' && !!g && g.turn === p.id); el.classList.toggle('off', !p.on);
     el.classList.toggle('caught', !!(g && g.uno === p.id && v.phase === 'play'));
     el.querySelector('.char').classList.toggle('sad', v.phase === 'over' && v.winner !== p.id);
-    el.querySelector('.e').textContent = p.av; el.querySelector('.sname').textContent = (p.bot ? '🤖 ' : '') + p.name;
+    el.querySelector('.e').textContent = p.av; el.querySelector('.seat-name').textContent = (p.bot ? '🤖 ' : '') + p.name;
+    const offlineLabel=el.querySelector('.seat-offline-count');offlineLabel.hidden=!!p.on||!p.offlineUntil;if(!offlineLabel.hidden)offlineLabel.dataset.offlineUntil=String(p.offlineUntil);else delete offlineLabel.dataset.offlineUntil;
     const c = el.querySelector('.cnt'); c.textContent = p.n || ''; c.hidden = !p.n;
     if (c.dataset.n !== undefined && c.dataset.n !== String(p.n)) pulse(c, 'bump', 420); c.dataset.n = p.n;
     const f = el.querySelector('.fan'), m = Math.min(p.n, 7);
@@ -262,18 +264,28 @@ function renderHUD() {
   $('#acts').hidden = !showing(v) || spec;
 }
 
+function updateOfflineCountdowns() {
+  document.querySelectorAll('[data-offline-until]').forEach(el => {
+    const seconds = Math.max(0, Math.ceil((Number(el.dataset.offlineUntil) - Date.now()) / 1000));
+    el.textContent = seconds > 0 ? `Qayta ulanish: ${seconds}s` : 'Chiqarilmoqda…';
+  });
+}
+setInterval(updateOfflineCountdowns, 1000);
+
 function renderLobby() {
   const v = V, ov = $('#lobby'); ov.hidden = v.phase !== 'lobby'; if (v.phase !== 'lobby') return;
   const c = $('#codes'); if (c.dataset.c !== v.code) { c.dataset.c = v.code; c.innerHTML = [...v.code].map((ch, i) => `<div class="kf" style="--d:${i * .16 + .15}s"><span>${ch}</span></div>`).join(''); }
   const host = v.host === v.me;
-  $('#plist').innerHTML = v.players.map(p => `<div class="pl ${p.on ? '' : 'off'}"><div class="a" style="background:${pcol(p.id)}">${p.av}</div><div class="n">${esc(p.name)}${p.id === v.me ? '<small>(siz)</small>' : ''}${p.bot ? '<small>bot</small>' : ''}${p.id === v.host ? ' 👑' : ''}</div>${host && p.id !== v.me ? `<button class="x" data-k="${p.id}" aria-label="Chiqarish">×</button>` : ''}</div>`).join('');
+  $('#plist').innerHTML = v.players.map(p => `<div class="pl ${p.on ? '' : 'off'}"><div class="a" style="background:${pcol(p.id)}">${p.av}</div><div class="n">${esc(p.name)}${p.id === v.me ? '<small>(siz)</small>' : ''}${p.bot ? '<small>bot</small>' : ''}${p.id === v.host ? ' 👑' : ''}${!p.on && p.offlineUntil ? `<small class="offline-note" data-offline-until="${Number(p.offlineUntil)}"></small>` : ''}</div>${host && p.id !== v.me && !v.matchmaking ? `<button class="x" data-k="${p.id}" aria-label="Chiqarish">×</button>` : ''}</div>`).join('');
+  updateOfflineCountdowns();
   $('#stack').checked = v.rules.stack; $('#chalr').checked = v.rules.chal && !v.rules.stack; $('#match').checked = v.rules.match;
   $('#stack').disabled = $('#match').disabled = !host; $('#chalr').disabled = !host || v.rules.stack;
-  $('#go').hidden = !host; $('#go').disabled = v.players.length < 2; $('#botb').hidden = !host; $('#botb').disabled = v.players.length >= 10;
-  $('#wait2').textContent = v.spectator ? 'Tomoshabin rejimi — o‘yinchilarni kutyapsiz. Kartalar qo‘llari maxfiy qoladi.' : v.tournament ? 'Turnir uchrashuvi — faqat belgilangan ikki ishtirokchi o‘ynaydi.' : v.challenge ? 'Challenge — raqibingizni kutyapsiz.' : host ? "Kamida 2 kishi kerak: do'st chaqiring yoki bot qo'shing" : "Xona egasi o'yinni boshlaydi…";
-  $('#wait2').hidden = !v.spectator && host && v.players.length >= 2;
-  $('#go').hidden = v.spectator || !host; $('#botb').hidden = v.spectator || !host || !!v.tournament || !!v.challenge; $('#claim').hidden = v.spectator || $('#claim').hidden;
-  document.querySelector('.rules').hidden = !!v.spectator || !!v.tournament || !!v.challenge;
+  const offlinePlayers=v.players.filter(p=>!p.on&&!p.bot);$('#go').hidden = !host; $('#go').disabled = v.players.length < 2 || offlinePlayers.length > 0; $('#botb').hidden = !host; $('#botb').disabled = v.players.length >= 10;
+  $('#wait2').textContent = v.spectator ? 'Tomoshabin rejimi — o‘yinchilarni kutyapsiz. Kartalar qo‘llari maxfiy qoladi.' : v.matchmaking ? 'Raqib topildi. Ikkala o‘yinchi ulanganida o‘yin avtomatik boshlanadi.' : v.tournament ? 'Turnir uchrashuvi — faqat belgilangan ikki ishtirokchi o‘ynaydi.' : v.challenge ? 'Challenge — raqibingizni kutyapsiz.' : host ? "Kamida 2 kishi kerak: do'st chaqiring yoki bot qo'shing" : "Xona egasi o'yinni boshlaydi…";
+  $('#wait2').hidden = !v.spectator && host && v.players.length >= 2 && offlinePlayers.length === 0;
+  if (!v.spectator && host && offlinePlayers.length) $('#wait2').textContent = `${offlinePlayers.length} o‘yinchi uzilgan. Ular qayta ulanishi uchun 30 soniya berilgan.`;
+  $('#go').hidden = v.spectator || !host || !!v.matchmaking; $('#botb').hidden = v.spectator || !host || !!v.tournament || !!v.challenge || !!v.matchmaking; $('#claim').hidden = v.spectator || $('#claim').hidden;
+  document.querySelector('.rules').hidden = !!v.spectator || !!v.tournament || !!v.challenge || !!v.matchmaking;
 }
 
 function renderOver() {
@@ -285,9 +297,10 @@ function renderOver() {
   $('#ovs').textContent = `Raund ochkosi: +${v.gain}${v.rules.match ? ` · maqsad ${v.target}` : ''}`;
   const max = v.rules.match ? v.target : Math.max(1, ...v.players.map(p => p.pts));
   $('#score').innerHTML = [...v.players].sort((a, b) => b.pts - a.pts).map(p => `<div class="bar ${p.id === v.winner ? 'win' : ''}"><i class="fill" style="--p:${Math.min(100, p.pts / max * 100)}%"></i><div class="a" style="background:${pcol(p.id)}">${p.av}</div><div>${esc(p.name)}${p.id === v.winner ? `<span class="g">+${v.gain}</span>` : ''}<small>${p.id === v.winner ? 'kartalarini tugatdi' : p.w ? 'tomosha qildi' : `qo'lida ${p.n} karta · ${v.rest[p.id] || 0} ochko`}</small></div><b>${p.pts}</b></div>`).join('');
-  $('#again').hidden = !host || !!v.tournament || !!v.challenge; $('#again').textContent = mw ? 'Yangi match' : 'Keyingi raund'; $('#wait').hidden = host;
+  $('#again').hidden = !host || !!v.tournament || !!v.challenge || !!v.matchmaking; $('#again').textContent = mw ? 'Yangi match' : 'Keyingi raund'; $('#wait').hidden = host;
   if (v.tournament) $('#wait').textContent = 'Turnir natijasi qayd etildi. Keyingi bosqich havolasi Turnir bo‘limida ko‘rinadi.';
   else if (v.challenge) $('#wait').textContent = 'Challenge yakunlandi. Natijangizni ulashing yoki yangi duel yarating.';
+  else if (v.matchmaking) $('#wait').textContent = 'Tasodifiy match yakunlandi. Yangi raqib uchun bosh sahifadan yana qidiruv boshlang.';
 }
 
 // ======================= ANIMATSIYALAR =======================
@@ -416,12 +429,12 @@ function connect() {
   socket.onopen = () => {
     clearTimeout(connectionTimer);
     if (ws !== socket || dead) return socket.close(1000, 'stale-connection');
-    $('#off').hidden = true;
+    $('#off').hidden = true; lastPongAt = Date.now();
     socket.send(JSON.stringify({ t: 'hi', tok, name, av, init: TG_INIT, watch: watchMode }));
   };
   socket.onmessage = e => {
     if (ws !== socket) return;
-    if (e.data === 'pong') return; let m; try { m = JSON.parse(e.data); } catch { return; }
+    if (e.data === 'pong') { lastPongAt = Date.now(); return; } let m; try { m = JSON.parse(e.data); } catch { return; }
     if (m.t === 'err') { toast(m.m); sfx.nope(); if (!V) home(); return; }
     if (m.t === 'st') { retry = 0; $('#off').hidden = true; try { onState(m); } catch (err) { console.error(err); } }
   };
@@ -465,7 +478,8 @@ function prof() {
 // ======================= BOSHQARUV =======================
 $('#fan').innerHTML = [[13, -30], [44, -15], [100, 0], [73, 15], [96, 30]].map(([id, a], i) => cardHTML(id, '', `style="--a:${a}deg;--d:${i * .08}s"`)).join('');
 $('#avs').innerHTML = AVS.map(a => `<button data-a="${a}" class="${a === av ? 'on' : ''}" aria-label="Personaj ${a}">${a}</button>`).join('');
-$('#avs').onclick = e => { const b = e.target.closest('button'); if (!b) return; av = b.dataset.a; [...$('#avs').children].forEach(x => x.classList.toggle('on', x === b)); sfx.tap(); };
+$('#topbar-avatar').textContent = av;
+$('#avs').onclick = e => { const b = e.target.closest('button'); if (!b) return; av = b.dataset.a; [...$('#avs').children].forEach(x => x.classList.toggle('on', x === b)); $('#topbar-avatar').textContent = av; sfx.tap(); };
 $('#nm').value = name;
 $('#mk').onclick = () => { AC(); create(false); };
 $('#adminOpen').onclick = () => { location.href = '/admin.html'; };
@@ -579,18 +593,24 @@ $('#leaderboard-list').onclick = e => { const b=e.target.closest('[data-public-c
 
 // The tab controller lives here (not in a competing module) so its first render cannot race handlers.
 const tabButtons = [...document.querySelectorAll('#tabs [data-tab]')];
+const tabTitles = { play: 'O‘yin maydoni', top: 'Reyting', friends: 'Do‘stlar va klublar', tournaments: 'Turnirlar', shop: 'Bezaklar do‘koni', me: 'Profil' };
 function showTab(tab, haptic = false) {
+  if (!tabTitles[tab]) tab = 'play';
   tabButtons.forEach(b => { const active = b.dataset.tab === tab; b.classList.toggle('on', active); b.setAttribute('aria-current', active ? 'page' : 'false'); });
   document.querySelectorAll('.page').forEach(p => p.classList.toggle('on', p.id === `pg-${tab}`));
   const pages = document.querySelector('.pages'); if (pages) pages.scrollTop = 0;
+  $('#topbar-section').textContent = tabTitles[tab];
   SS('tab', tab);
   if (tab === 'top') loadLeaderboard();
   if (tab === 'friends') { loadClubs().catch(e => toast(e.message)); }
   if (tab === 'tournaments') { loadTournaments().catch(e => toast(e.message)); loadEvents(); }
+  if (tab === 'shop') loadShop().catch(e => toast(e.message));
+  if (tab === 'me' && profileData) $('#topbar-avatar').textContent = AVS[Number(profileData.id || ME) % AVS.length];
   if (haptic && TG?.HapticFeedback) { try { TG.HapticFeedback.selectionChanged(); } catch {} }
 }
+document.addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b && !b.closest('#tabs')) showTab(b.dataset.tab, true); });
 tabButtons.forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab, true)));
-let initialTab = SS('tab') || 'play'; if (!tabButtons.some(b => b.dataset.tab === initialTab)) initialTab = 'play';
+let initialTab = new URLSearchParams(location.search).get('tab') || SS('tab') || 'play'; if (!tabButtons.some(b => b.dataset.tab === initialTab)) initialTab = 'play';
 showTab(initialTab);
 // Public rankings are available without requiring a Telegram profile session.
 loadLeaderboard();
@@ -605,12 +625,100 @@ async function userApi(path, options = {}) {
 }
 const postUser = (path, body = {}) => userApi(path, { method: 'POST', body: JSON.stringify(body) });
 const dateText = n => n ? new Date(Number(n)).toLocaleString('uz-UZ', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
+const shopTypeNames = { frame: 'PROFIL RAMKASI', table: 'O‘YIN STOLI', card: 'KARTA DIZAYNI' };
+const shopTypeIcons = { frame: '◉', table: '▦', card: '▤' };
+const shopLabels = { frame_default:'Classic ramka',frame_gold:'Gold ramka',frame_legend:'Legend ramka',frame_aurora:'Aurora ramka',frame_obsidian:'Obsidian ramka',table_teal:'Teal stol',table_night:'Night stol',table_royal:'Royal stol',table_midnight:'Midnight stol',table_sakura:'Sakura stol',table_arcade:'Arcade stol',card_classic:'Classic karta',card_sunset:'Sunset karta',card_neon:'Neon karta',card_minimal:'Minimal karta',card_royal:'Royal karta' };
+async function refreshProfile() {
+  if (!TG_INIT) return;
+  const r = await fetch('/api/me', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: TG_INIT, cache: 'no-store' });
+  if (r.ok) { const data = await r.json(); showSocial(data); }
+}
+function renderShop() {
+  const d = shopCatalogData; if (!d) return;
+  const grid = $('#shop-grid');
+  const items = (d.items || []).filter(x => shopFilter === 'all' || x.type === shopFilter);
+  grid.innerHTML = items.map(item => {
+    const canStars = item.tier === 'stars';
+    const action = item.owned
+      ? `<button class="shop-action owned" data-shop-equip="${esc(item.id)}" ${item.equipped?'disabled':''}>${item.equipped?'✓ Taqilgan':'Taqish'}</button>`
+      : item.tier === 'xp' && !d.isAdmin
+        ? `<span class="shop-locked">🔒 ${Number(item.unlockXp).toLocaleString('uz-UZ')} XP</span>`
+        : `<button class="shop-action" data-shop-buy="${esc(item.id)}" ${canStars && !d.enabled && !d.isAdmin?'disabled':''}>${d.isAdmin?'Admin uchun bepul':canStars?`⭐ ${item.priceStars} Stars`:'Bepul olish'}</button>`;
+    const preview = item.type === 'frame' ? `<div class="cosmetic-preview preview-frame ${esc(item.id)}"><span>DV</span></div>` : item.type === 'table' ? `<div class="cosmetic-preview preview-table ${esc(item.id)}"><i></i><b>UNO</b><i></i></div>` : `<div class="cosmetic-preview preview-card ${esc(item.id)}"><b>7</b><span>UNO</span><b>7</b></div>`;
+    const tier = item.tier === 'stars' ? `${item.priceStars} ⭐` : item.tier === 'xp' ? `${item.unlockXp} XP` : 'Bepul';
+    return `<article class="shop-item ${item.owned?'is-owned':''}">${preview}<div class="shop-item-body"><small>${shopTypeNames[item.type]||'BEZAK'}</small><b>${esc(item.title||shopLabels[item.id]||item.id)}</b><p>${esc(item.detail||'Davra profilingiz uchun maxsus bezak.')}</p><div class="shop-item-foot"><span>${tier}</span>${action}</div></div></article>`;
+  }).join('') || '<article class="social-card"><small class="soft">Bu turda mahsulotlar yo‘q.</small></article>';
+  $('#shop-status').textContent = d.isAdmin ? 'Admin hisobida katalogdagi barcha bezaklar — jumladan Stars va XP mahsulotlari — bepul. Sovg‘alar va xaridlar admin uchun hisoblanmaydi.' : d.enabled ? 'Stars do‘koni faol. XTR to‘lovi Telegram ichida tasdiqlanadi; bezak faqat tasdiqdan keyin beriladi.' : 'Stars savdosi admin tomonidan yoqilmagan. Bepul va XP orqali ochiladigan bezaklar ochiq.';
+  $('#shop-consent').closest('.shop-terms-card').hidden = !!d.isAdmin;
+}
+async function loadShop() {
+  const d = await userApi('/api/shop'); shopCatalogData = d; renderShop();
+}
+async function purchaseShopItem(id) {
+  if (!shopCatalogData) await loadShop();
+  const item = shopCatalogData.items.find(x => x.id === id); if (!item) throw new Error('Mahsulot topilmadi.');
+  if (shopCatalogData.isAdmin) {
+    await postUser('/api/shop/purchase', { id }); toast(item.owned ? 'Bu bezak avvaldan sizda bor.' : 'Admin uchun bepul qo‘shildi ✓');
+    await loadShop(); await refreshProfile(); return;
+  }
+  if (!TG_INIT) throw new Error('Stars do‘koni uchun Telegram Mini App ichidan kiring.');
+  if (!$('#shop-consent').checked) throw new Error('Avval xarid shartlari va ota-ona/vasiy ruxsati haqidagi tasdiqni belgilang.');
+  if (!TG?.openInvoice) throw new Error('Telegram ilovangizda Stars hisob oynasi qo‘llab-quvvatlanmayapti. Bot ichidan qayta oching.');
+  const data = await postUser('/api/shop/purchase', { id, agreeTerms: true, termsVersion: shopCatalogData.termsVersion });
+  TG.openInvoice(data.invoiceUrl, async status => {
+    if (status === 'paid') {
+      toast('Telegram to‘lovni qabul qildi. Bezak tasdiqlanmoqda…');
+      for (let i = 0; i < 6; i++) { await sleep(1200); try { await loadShop(); if (shopCatalogData.items.find(x => x.id === id)?.owned) { toast('Bezak kolleksiyangizga qo‘shildi ✓'); await refreshProfile(); return; } } catch {} }
+      toast('To‘lov tasdiqlandi. Bezak ko‘rinmasa /paysupport orqali yordam so‘rang.');
+    } else if (status === 'cancelled') toast('Xarid bekor qilindi. Keyinroq yana urinishingiz mumkin.');
+    else if (status === 'failed') toast('To‘lov amalga oshmadi. Buyurtmani qayta ochib ko‘ring.');
+  });
+}
+$('#shop-grid').addEventListener('click', async e => {
+  const buy = e.target.closest('[data-shop-buy]'), equip = e.target.closest('[data-shop-equip]');
+  try { if (buy) await purchaseShopItem(buy.dataset.shopBuy); else if (equip) { await postUser('/api/cosmetics/equip',{id:equip.dataset.shopEquip}); await loadShop(); await refreshProfile(); toast('Bezak taqildi ✓'); } }
+  catch (err) { toast(err.message || 'Amal bajarilmadi.'); }
+});
+document.querySelectorAll('[data-shop-filter]').forEach(b => b.addEventListener('click', () => { shopFilter=b.dataset.shopFilter;document.querySelectorAll('[data-shop-filter]').forEach(x=>x.classList.toggle('on',x===b));renderShop(); }));
+function matchmakingWaitLabel(waitedMs=0){const used=Math.max(0,Math.floor(Number(waitedMs)/1000)),left=Math.max(0,180-used);return `Qidiruv ${Math.floor(used/60)}:${String(used%60).padStart(2,'0')} · ${Math.floor(left/60)}:${String(left%60).padStart(2,'0')} qoldi`;}
+async function pollMatchmaking() {
+  try {
+    const d=await userApi('/api/matchmaking/status');
+    if (d.status==='queued') { $('#matchmaking-panel').hidden=false;$('#matchmaking-panel').classList.add('is-searching');$('#matchmaking-state').textContent=`Raqib qidirilmoqda · navbat ${d.position||1} · ${matchmakingWaitLabel(d.waitedMs)}`;return; }
+    if (d.status==='matched' && !d.code) { $('#matchmaking-panel').hidden=false;$('#matchmaking-panel').classList.remove('is-searching');$('#matchmaking-state').textContent='Raqib topildi. Xona serverda tayyorlanmoqda…';return; }
+    if (d.status==='matched' && d.code || d.status==='playing' && d.code) { clearInterval(matchmakingTimer);matchmakingTimer=0;$('#matchmaking-panel').hidden=true;toast(`${d.opponent||'Raqib'} topildi!`);enter(d.code);return; }
+    if (['cancelled','expired','complete','abandoned'].includes(d.status)) { clearInterval(matchmakingTimer);matchmakingTimer=0;$('#matchmaking-panel').hidden=true;$('#matchmaking-panel').classList.remove('is-searching');toast(d.status==='expired'?'3 daqiqada raqib topilmadi. Qayta qidirishingiz mumkin.':d.status==='cancelled'?'Qidiruv bekor qilindi.':'Match yakunlangan.'); }
+  } catch (e) { clearInterval(matchmakingTimer);matchmakingTimer=0;$('#matchmaking-panel').hidden=true;toast(e.message); }
+}
+$('#random-match').onclick = async () => {
+  if (!TG_INIT) return toast('Tasodifiy raqib topish uchun Telegram profilingiz bilan kiring.');
+  if (matchmakingBusy) return; matchmakingBusy=true;showTab('play');$('#matchmaking-panel').hidden=false;$('#matchmaking-state').textContent='Raqib qidirilmoqda…';$('#matchmaking-panel').classList.add('is-searching');$('#random-match').disabled=true;
+  try { const d=await postUser('/api/matchmaking/join',{});if(d.code&&(d.status==='matched'||d.status==='playing')){ $('#matchmaking-panel').hidden=true;enter(d.code); }
+    else { $('#matchmaking-state').textContent='Raqib qidirilmoqda… reytingga yaqin o‘yinchi topilmoqda.';clearInterval(matchmakingTimer);matchmakingTimer=setInterval(pollMatchmaking,2500);await pollMatchmaking(); }
+  } catch(e) { $('#matchmaking-panel').hidden=true;toast(e.message); }
+  finally { matchmakingBusy=false;$('#random-match').disabled=false; }
+};
+$('#matchmaking-cancel').onclick = async () => { clearInterval(matchmakingTimer);matchmakingTimer=0;try{await postUser('/api/matchmaking/leave',{});}catch(e){return toast(e.message);}$('#matchmaking-panel').hidden=true;$('#matchmaking-panel').classList.remove('is-searching');toast('Qidiruv to‘xtatildi.'); };
+
+async function restoreMatchmaking() {
+  if (!TG_INIT || V || code) return;
+  const d = await userApi('/api/matchmaking/status');
+  if (d.status === 'queued' || (d.status === 'matched' && !d.code)) {
+    showTab('play'); $('#matchmaking-panel').hidden=false;
+    $('#matchmaking-state').textContent=d.status==='queued'?`Raqib qidirilmoqda · navbat ${d.position||1}`:'Raqib topildi. Xona tayyorlanmoqda…';
+    if (!matchmakingTimer) matchmakingTimer=setInterval(pollMatchmaking,2500);
+  } else if ((d.status === 'matched' || d.status === 'playing') && d.code) {
+    showTab('play'); $('#matchmaking-panel').hidden=true; enter(d.code);
+  }
+}
+
 function showSocial(m) {
   profileData = m;
   $('#profile-name').textContent = m.name || 'Davra o‘yinchisi';
   $('#profile-handle').textContent = m.username ? '@' + m.username : `Davra ID: DV-${m.publicCode || '--------'}`;
   $('#share-profile').hidden = !m.publicCode;
   $('#profile-avatar').textContent = AVS[Number(m.id || ME) % AVS.length];
+  $('#topbar-avatar').textContent = AVS[Number(m.id || ME) % AVS.length];
   $('#p-games').textContent = Number(m.games || 0).toLocaleString('uz-UZ');
   $('#p-wins').textContent = Number(m.wins || 0).toLocaleString('uz-UZ');
   $('#p-refs').textContent = Number(m.refs || 0).toLocaleString('uz-UZ');
@@ -634,7 +742,7 @@ function showSocial(m) {
   $('#daily-missions').innerHTML = tasks.map(t => `<div class="mission-row"><span>${t.icon || '🎯'}</span><div><b>${esc(t.title)}</b><small>${esc(t.detail)} · ${t.progress}/${t.target}</small><i class="mission-track"><em style="width:${Math.min(100,100*t.progress/t.target)}%"></em></i></div><strong>${t.claimed ? '✓' : `+${t.xp} XP`}</strong></div>`).join('') || '<small class="soft">Bugungi vazifalar yo‘q.</small>';
   const ach = m.achievements || [];
   $('#achievement-list').innerHTML = ach.length ? ach.map(a => `<div class="achievement"><span>${a.icon || '🏅'}</span><b>${esc(a.title || a.key)}</b><small>${esc(a.detail || '')}</small></div>`).join('') : '<small class="soft">Yangi yutuqlarni UNO o‘ynab oching.</small>';
-  const labels = { frame_default:'Classic ramka',frame_gold:'Gold ramka',frame_legend:'Legend ramka',table_teal:'Teal stol',table_night:'Night stol',table_royal:'Royal stol',card_classic:'Classic karta',card_sunset:'Sunset karta' };
+  const labels = { frame_default:'Classic ramka',frame_gold:'Gold ramka',frame_legend:'Legend ramka',frame_aurora:'Aurora ramka',frame_obsidian:'Obsidian ramka',table_teal:'Teal stol',table_night:'Night stol',table_royal:'Royal stol',table_midnight:'Midnight stol',table_sakura:'Sakura stol',table_arcade:'Arcade stol',card_classic:'Classic karta',card_sunset:'Sunset karta',card_neon:'Neon karta',card_minimal:'Minimal karta',card_royal:'Royal karta' };
   applyCosmetics(m.equipped || {});
   for (const [type, key] of [['frame','frame'],['table','table'],['card','card']]) {
     const sel = $(`#cos-${type}`), ids = (m.cosmetics || []).filter(id => id.startsWith(type + '_'));
@@ -648,7 +756,7 @@ function showSocial(m) {
   loadClubs().catch(() => {});
   loadTournaments().catch(() => {});
 }
-const labels = { frame_default:'Classic ramka',frame_gold:'Gold ramka',frame_legend:'Legend ramka',table_teal:'Teal stol',table_night:'Night stol',table_royal:'Royal stol',card_classic:'Classic karta',card_sunset:'Sunset karta' };
+const labels = { frame_default:'Classic ramka',frame_gold:'Gold ramka',frame_legend:'Legend ramka',frame_aurora:'Aurora ramka',frame_obsidian:'Obsidian ramka',table_teal:'Teal stol',table_night:'Night stol',table_royal:'Royal stol',table_midnight:'Midnight stol',table_sakura:'Sakura stol',table_arcade:'Arcade stol',card_classic:'Classic karta',card_sunset:'Sunset karta',card_neon:'Neon karta',card_minimal:'Minimal karta',card_royal:'Royal karta' };
 function applyCosmetics(equipped={}) { document.body.dataset.frame=equipped.frame||'frame_default'; document.body.dataset.table=equipped.table||'table_teal'; document.body.dataset.card=equipped.card||'card_classic'; }
 async function openPublicProfile(code) {
   const modal=$('#public-profile'); modal.hidden=false; $('#pp-name').textContent='Yuklanmoqda…'; $('#pp-achievements').innerHTML='';
@@ -699,26 +807,68 @@ $('#inline-share').onclick = () => {
   if (TG?.switchInlineQuery) { try { TG.switchInlineQuery('', ['users','groups','channels']); } catch { toast('Inline ulashish mavjud emas'); } }
   else toast('Bu imkoniyatni Telegram ichida oching.');
 };
+function tournamentState(status) {
+  return status === 'open' ? 'Ro‘yxat ochiq' : status === 'running' ? 'Davom etmoqda' : 'Yakunlangan';
+}
+function tournamentRoundName(round, capacity) {
+  const totalRounds = Math.log2(Number(capacity) || 8);
+  const remaining = totalRounds - Number(round);
+  if (remaining === 0) return 'Final';
+  if (remaining === 1) return 'Yarim final';
+  if (remaining === 2) return 'Chorak final';
+  return `1/${2 ** remaining} final`;
+}
 async function loadTournaments() {
-  if (!TG_INIT) { $('#tournament-list').innerHTML='<small class="soft">Turnirlar Telegram Mini App orqali boshqariladi.</small>'; return; }
+  const list = $('#tournament-list');
+  if (!TG_INIT) { list.innerHTML='<div class="empty-state"><span>🏆</span><b>Turnirlar Telegram ichida</b><small>Ro‘yxatdan o‘tish va uchrashuvlarni boshqarish uchun botdagi Davra ilovasini oching.</small></div>'; return; }
+  list.innerHTML='<div class="loading-state"><i></i> Turnirlar yuklanmoqda…</div>';
   const d = await userApi('/api/tournaments');
-  $('#tournament-list').innerHTML = (d.tournaments||[]).map(t=>`<div class="tournament-row"><div class="tourney-head"><b>${esc(t.title)}</b><span class="status-pill ${t.status}">${t.status==='open'?'Ro‘yxat ochiq':t.status==='running'?'Davom etmoqda':'Yakunlangan'}</span></div><small>${t.players} / ${t.status==='open'?'16':'16'} ishtirokchi · tashkilotchi ${esc(t.creator)}</small><div class="social-actions">${t.status==='open'&&!t.isJoined?`<button class="btn tiny" data-tour-join="${esc(t.id)}">Qatnashish</button>`:''}${t.isCreator&&t.status==='open'&&[4,8,16].includes(t.players)?`<button class="btn tiny p" data-tour-start="${esc(t.id)}">Boshlash</button>`:''}<button class="btn tiny" data-tour-detail="${esc(t.id)}">Batafsil</button></div></div>`).join('') || '<small class="soft">Hozircha ochiq turnirlar yo‘q. O‘zingiz turnir yarating.</small>';
+  list.innerHTML = (d.tournaments||[]).map(t => {
+    const capacity = [4,8,16].includes(Number(t.capacity)) ? Number(t.capacity) : 16;
+    const count = Number(t.players)||0, pct = Math.min(100, Math.round(count/capacity*100));
+    const full = count === capacity;
+    return `<article class="tournament-row"><div class="tourney-head"><b>${esc(t.title)}</b><span class="status-pill ${esc(t.status)}">${tournamentState(t.status)}</span></div><div class="tournament-meta"><span>👤 ${count}/${capacity} ishtirokchi</span><span>Yaratuvchi: ${esc(t.creator)}</span></div><div class="tournament-progress tournament-list-progress"><div><i style="width:${pct}%"></i></div><small>${pct}%</small></div><div class="social-actions">${t.status==='open'&&!t.isJoined&&!full?`<button class="btn tiny" data-tour-join="${esc(t.id)}">Qatnashish</button>`:''}${t.isCreator&&t.status==='open'&&full?`<button class="btn tiny p" data-tour-start="${esc(t.id)}">Turnirni boshlash</button>`:''}${t.isCreator&&t.status==='open'&&!full?`<span class="tournament-hint">Yana ${capacity-count} ishtirokchi kerak</span>`:''}<button class="btn tiny" data-tour-detail="${esc(t.id)}">Tafsilotlar</button></div></article>`;
+  }).join('') || '<div class="empty-state"><span>♧</span><b>Hali turnir yo‘q</b><small>Birinchi turnirni yarating va do‘stlaringizni taklif qiling.</small></div>';
 }
 async function loadTournamentDetail(id) {
   const d = await userApi('/api/tournaments?id='+encodeURIComponent(id)), t=d.tournament, box=$('#tournament-detail');
-  box.hidden=false; box.innerHTML=`<div class="social-kicker">TOURNAMENT ${esc(t.id)}</div><div class="leader-head"><b>${esc(t.title)}</b><span class="status-pill ${t.status}">${t.status==='open'?'Ro‘yxat ochiq':t.status==='running'?'Davom etmoqda':'Yakunlangan'}</span></div><p class="note">Tashkilotchi: ${esc(t.creator)} · ${t.players.length} ishtirokchi / 16</p><div class="mini-list">${t.players.map((p,i)=>`<div class="mini-row"><b>${i+1}. ${esc(p.name)}</b><small>${p.eliminated?'Chiqib ketgan':'Faol'} · ${p.rating} reyting</small></div>`).join('')}</div><div class="mini-list">${t.matches.map(m=>`<div class="mini-row"><b>R${m.round} · ${esc(m.p1)} — ${esc(m.p2)}</b><small>${m.winner?`G‘olib: ${esc(m.winner)}`:m.status==='playing'?'O‘yin davom etmoqda':'Kutilmoqda'}</small></div>`).join('')}</div><div class="social-actions">${t.myMatchCode?'<button class="btn p" id="enter-my-match">🎴 Uchrashuvimga kirish</button>':''}${t.status==='open'&&t.isJoined?'<button class="btn" id="share-tourney">Taklif havolasini ulashish</button>':''}${t.status==='open'&&t.isCreator?'<button class="btn danger" id="cancel-tourney">Turnirni bekor qilish</button>':''}<button class="btn" id="close-tourney-detail">Yopish</button></div>`;
+  const capacity = [4,8,16].includes(Number(t.capacity)) ? Number(t.capacity) : 16;
+  const count = t.players.length, pct = Math.min(100, Math.round(count/capacity*100));
+  const rounds = [...new Set((t.matches||[]).map(m=>Number(m.round)))].sort((a,b)=>a-b);
+  const bracket = rounds.length ? `<div class="bracket">${rounds.map(round => `<section class="bracket-round"><h4>${tournamentRoundName(round,capacity)}</h4>${t.matches.filter(m=>Number(m.round)===round).map(m => {
+    const live = m.status==='playing', p1win = m.winner && m.winner===m.p1, p2win = m.winner && m.winner===m.p2;
+    return `<article class="bracket-match ${live?'is-live':''}"><div class="bracket-match-top"><small>UCHRASHUV ${m.slot}</small><span>${live?'LIVE':m.status==='done'?'YAKUN':'KUTILMOQDA'}</span></div><div class="bracket-player ${p1win?'winner':''}"><b>${esc(m.p1)}</b>${p1win?'<small>G‘OLIB</small>':''}</div><div class="bracket-player ${p2win?'winner':''}"><b>${esc(m.p2)}</b>${p2win?'<small>G‘OLIB</small>':''}</div></article>`;
+  }).join('')}</section>`).join('')}</div>` : '<div class="empty-state compact"><span>⚔</span><b>Juftliklar hali shakllanmagan</b><small>Turnir to‘lgach tashkilotchi uni boshlaydi va birinchi uchrashuvlar yaratiladi.</small></div>';
+  box.hidden=false;
+  box.innerHTML=`<div class="social-kicker">DAVRA COMPETITION · ${esc(t.id)}</div><div class="leader-head"><b>${esc(t.title)}</b><span class="status-pill ${esc(t.status)}">${tournamentState(t.status)}</span></div><div class="tournament-summary"><div><b>${count} / ${capacity} o‘yinchi</b><small>Tashkilotchi: ${esc(t.creator)} · Yaratilgan: ${dateText(t.created)}</small></div><div class="tournament-progress"><div><i style="width:${pct}%"></i></div><small>${pct}% to‘ldi</small></div></div>${t.status==='finished'&&t.matches.length?`<div class="champion-banner"><span>🏆</span><div><small>TURNIR CHEMPIONI</small><b>${esc(t.matches.filter(m=>Number(m.round)===Math.log2(capacity)).at(-1)?.winner||'G‘olib')}</b></div></div>`:''}<div class="tournament-detail-grid"><section><div class="subsection-heading"><b>Ishtirokchilar</b><small>${count} / ${capacity}</small></div><div class="mini-list">${t.players.map((p,i)=>`<div class="mini-row"><b><span class="seed-number">${i+1}</span>${esc(p.name)}</b><small>${p.eliminated?'Musobaqani tark etdi':'Faol'} · ${Number(p.rating||1000)} reyting</small></div>`).join('')}</div></section><section><div class="subsection-heading"><b>Musobaqa jadvali</b><small>${t.matches.length} uchrashuv</small></div>${bracket}</section></div><div class="social-actions">${t.myMatchCode?'<button class="btn p" id="enter-my-match">🎴 Uchrashuvimga kirish</button>':''}${t.status==='open'&&!t.isJoined&&count<capacity?'<button class="btn p" id="join-tourney-detail">Qatnashish</button>':''}${t.status==='open'&&t.isJoined?'<button class="btn" id="share-tourney">Taklif havolasini ulashish</button>':''}${t.status==='open'&&t.isCreator&&count===capacity?'<button class="btn p" id="start-tourney-detail">Turnirni boshlash</button>':''}${t.status==='open'&&t.isCreator?'<button class="btn danger" id="cancel-tourney">Turnirni bekor qilish</button>':''}<button class="btn" id="close-tourney-detail">Yopish</button></div>`;
   $('#close-tourney-detail').onclick=()=>box.hidden=true;
   if(t.myMatchCode)$('#enter-my-match').onclick=()=>enter(t.myMatchCode);
+  if($('#join-tourney-detail'))$('#join-tourney-detail').onclick=async()=>{try{await postUser('/api/tournaments/join',{id:t.id});toast('Turnirga qo‘shildingiz');await loadTournaments();await loadTournamentDetail(t.id);}catch(e){toast(e.message);}};
+  if($('#start-tourney-detail'))$('#start-tourney-detail').onclick=async()=>{try{await startTournamentAndEnter(t.id);}catch(e){toast(e.message);}};
   if($('#share-tourney'))$('#share-tourney').onclick=async()=>{const url=tgLink(`t_${t.id}${profileData?.publicCode?'_'+profileData.publicCode:''}`),text=`🏆 ${t.title} turniriga qo‘shiling! Davra UNO turniri.`;if(TG&&BOT){const shared=await sharePrepared('tournament',{tournamentId:t.id});if(!shared)shareTelegram(url,text);}else if(navigator.share)navigator.share({title:'Davra turniri',text,url}).catch(()=>{});else {navigator.clipboard?.writeText(url);toast('Turnir havolasi nusxalandi');}};
   if($('#cancel-tourney'))$('#cancel-tourney').onclick=async()=>{if(!confirm('Turnirni bekor qilasizmi? Barcha ro‘yxatdan o‘tganlar chiqariladi.'))return;try{await postUser('/api/tournaments/cancel',{id:t.id});box.hidden=true;toast('Turnir bekor qilindi');await loadTournaments();}catch(e){toast(e.message);}};
 }
-$('#tournament-create').onclick = async () => { try { const title=$('#tournament-title').value.trim(); const d=await postUser('/api/tournaments/create',{title}); $('#tournament-title').value=''; toast('Turnir yaratildi: '+d.tournament.id); await loadTournaments(); await loadTournamentDetail(d.tournament.id); } catch(e) { toast(e.message); } };
+async function startTournamentAndEnter(id) {
+  const d=await postUser('/api/tournaments/start',{id});toast('Turnir boshlandi!');await loadTournaments();
+  const mine=(d.matches||[]).find(m=>Number(m.p1)===ME||Number(m.p2)===ME);
+  if(mine)enter(mine.code);else await loadTournamentDetail(id);
+}
+$('#tournament-create').onclick = async () => {
+  const button=$('#tournament-create');
+  try {
+    const title=$('#tournament-title').value.trim(), capacity=Number($('#tournament-capacity').value);
+    button.disabled=true;button.textContent='Yaratilmoqda…';
+    const d=await postUser('/api/tournaments/create',{title,capacity});
+    $('#tournament-title').value='';toast('Turnir yaratildi: '+d.tournament.id);await loadTournaments();await loadTournamentDetail(d.tournament.id);
+  } catch(e) { toast(e.message); }
+  finally { button.disabled=false;button.innerHTML='Turnir yaratish <span>→</span>'; }
+};
 $('#tournament-refresh').onclick=()=>loadTournaments().catch(e=>toast(e.message));
 $('#tournament-list').onclick=async e=>{
   const j=e.target.closest('[data-tour-join]'), st=e.target.closest('[data-tour-start]'), dt=e.target.closest('[data-tour-detail]');
   try {
     if(j){await postUser('/api/tournaments/join',{id:j.dataset.tourJoin});toast('Turnirga qo‘shildingiz');await loadTournaments();}
-    if(st){const d=await postUser('/api/tournaments/start',{id:st.dataset.tourStart});toast('Turnir boshlandi!');await loadTournaments();const mine=d.matches.find(m=>Number(m.p1)===ME||Number(m.p2)===ME);if(mine)enter(mine.code);else await loadTournamentDetail(st.dataset.tourStart);}
+    if(st)await startTournamentAndEnter(st.dataset.tourStart);
     if(dt)await loadTournamentDetail(dt.dataset.tourDetail);
   } catch(x) { toast(x.message); }
 };
@@ -748,7 +898,7 @@ const rulesOpen = () => $('#rules').hidden = false;
 $('#rl').onclick = $('#rl0').onclick = rulesOpen; $('#rlx').onclick = () => $('#rules').hidden = true;
 $('#rules').onclick = e => { if (e.target === $('#rules')) $('#rules').hidden = true; };
 addEventListener('keydown', e => { if (e.key === 'Escape') { $('#rules').hidden = true; $('#pick').hidden = true; } });
-setInterval(() => ws && ws.readyState === 1 && ws.send('ping'), 25000);
+setInterval(() => { if (!ws || ws.readyState !== 1) return; if (Date.now() - lastPongAt > 105000) { try { ws.close(4005, 'heartbeat-timeout'); } catch {} return; } try { ws.send('ping'); } catch {} }, 25000);
 addEventListener('popstate', () => { if (!dead) home(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !dead && (!ws || ws.readyState > 1)) connect(); });
 if (TG?.onEvent) { try { TG.onEvent('activated', () => { if (!dead && (!ws || ws.readyState > 1)) connect(); }); } catch {} }
@@ -772,6 +922,24 @@ async function openTournamentInvite(id) {
 
 // Telegram Mini App: identity comes from signed initData, never from initDataUnsafe alone.
 fetch('/api/cfg').then(r => r.json()).then(c => { BOT = c.bot || ''; }).catch(() => {});
+async function refreshServerStatus() {
+  const el = $('#server-status'); if (!el) return;
+  try {
+    const response = await fetch('/api/health', { cache: 'no-store' });
+    const data = await response.json();
+    if (!response.ok || !data.ok) throw new Error('health unavailable');
+    el.classList.toggle('is-off', false);
+    el.classList.toggle('is-maintenance', !!data.maintenance);
+    el.innerHTML = `<i></i> ${data.maintenance ? 'Texnik tanaffus' : 'Server aloqasi faol'}`;
+    el.setAttribute('aria-label', data.maintenance ? 'Texnik tanaffus' : 'Server aloqasi faol');
+  } catch {
+    el.classList.add('is-off'); el.classList.remove('is-maintenance');
+    el.innerHTML = '<i></i> Server bilan aloqa yo‘q';
+    el.setAttribute('aria-label', 'Server bilan aloqa yo‘q');
+  }
+}
+refreshServerStatus();
+setInterval(() => { if (!document.hidden) refreshServerStatus(); }, 30_000);
 let startParam = '';
 if (TG_INIT) {
   document.body.classList.add('tg');
@@ -785,7 +953,7 @@ if (TG_INIT) {
   };
   fetch('/api/me', { method: 'POST', body: TG_INIT })
     .then(r => { if (!r.ok) throw new Error('Telegram auth failed'); return r.json(); })
-    .then(m => { showSocial(m); })
+    .then(m => { showSocial(m); restoreMatchmaking().catch(err => console.warn('Matchmaking holati tiklanmadi:', err)); })
     .catch(err => { console.warn('Telegram profile could not be loaded:', err); toast('Profil yuklanmadi. Bot ichidan qayta oching.'); });
   startParam = TG.initDataUnsafe?.start_param || '';
   if (startParam === 'admin') location.replace('/admin.html');
@@ -794,6 +962,8 @@ if (TG_INIT) {
   else if (startParam === 'profile') showTab('me');
   else if (startParam === 'tournaments') showTab('tournaments');
   else if (startParam === 'clubs') showTab('friends');
+  else if (startParam === 'shop') showTab('shop');
+  else if (startParam === 'random' || startParam === 'matchmaking') { showTab('play'); setTimeout(() => $('#random-match').click(), 80); }
   else if (startParam === 'home') showTab('play');
   else {
     const roomParam = startParam.match(/^r_([A-Z]{4})(?:_([A-Z0-9]{8}|\d+))?$/i);

@@ -57,14 +57,32 @@ async function inlineQuery(update, env, origin) {
 
 export async function onUpdate(update,env,origin,newRoom){
   const hub=env.HUB.get(env.HUB.idFromName('main'));
+  if(update.pre_checkout_query){
+    const q=update.pre_checkout_query;
+    try{
+      const checked=await hub.validateStarOrder(Number(q.from?.id),q.invoice_payload,q.currency,q.total_amount);
+      await api(env,'answerPreCheckoutQuery',{pre_checkout_query_id:q.id,ok:!!checked.ok,...(!checked.ok?{error_message:String(checked.error||'Buyurtma tekshirilmadi.').slice(0,200)}:{})});
+    }catch(e){console.error('Stars pre-checkout validation failed:',e);await api(env,'answerPreCheckoutQuery',{pre_checkout_query_id:q.id,ok:false,error_message:'To‘lovni tekshirishda xatolik. Qayta urinib ko‘ring.'}).catch(()=>{});}
+    return;
+  }
   if(update.inline_query){await inlineQuery(update,env,origin);return;}
   const member=update.my_chat_member;
   if(member){const c=member.chat,enabled=['member','administrator'].includes(member.new_chat_member.status);if(c.type!=='private'){await hub.chat(c,enabled);if(enabled)await send(env,c.id,'Salom! Men Davra — do‘stlar bilan onlayn UNO o‘yinlari maydoni. 🎮\n\n🎴 UNO: /uno\n🏆 Reyting: /leaderboard',{reply_markup:{inline_keyboard:[[{text:'🎮 Davrani ochish',url:appLink(env,'home')}]]}});}return;}
   if(update.callback_query){await callback(update,env,origin,newRoom,hub);return;}
   const msg=update.message;if(!msg||!msg.from)return;
-  const f=msg.from,who=userOf(f),chat=msg.chat,raw=String(msg.text||'').trim();if(!raw)return;
+  const f=msg.from,who=userOf(f),chat=msg.chat;
+  if(msg.successful_payment){
+    const payment=msg.successful_payment;
+    try{
+      const result=await hub.completeStarOrder(Number(f.id),payment.invoice_payload,payment.currency,payment.total_amount,payment.telegram_payment_charge_id);
+      if(result.ok){await send(env,chat.id,`✅ <b>Xarid muvaffaqiyatli!</b>\n\n${esc(result.item?.title||'Kosmetik bezak')} profilingizga qo‘shildi.\nTo‘lov: ${Number(payment.total_amount)} ⭐`,{parse_mode:'HTML'});}
+      else {console.error('Successful Stars payment could not be fulfilled',result);await send(env,chat.id,'To‘lov Telegram tomonidan tasdiqlandi, ammo buyurtma avtomatik yakunlanmadi. /paysupport orqali yordam so‘rang.');}
+    }catch(e){console.error('Stars payment fulfillment failed; allowing Telegram webhook retry:',e);await send(env,chat.id,'To‘lov qaydi tekshirilmoqda. Telegram tasdig‘i qayta ishlanmoqda; zarur bo‘lsa /paysupport orqali yordam so‘rang.').catch(()=>{});throw e;}
+    return;
+  }
+  const raw=String(msg.text||'').trim();if(!raw)return;
   const [first,...rest]=raw.split(/\s+/),cmd=first.split('@')[0].toLowerCase(),arg=rest.join(' '),privateChat=chat.type==='private';
-  const menu=()=>({inline_keyboard:[[{text:'🎮 Davrani ochish',...(privateChat?{web_app:{url:origin}}:{url:appLink(env,'home')})}],[{text:'🎴 UNO xona',callback_data:'game_uno'}],[{text:'👤 Profilim',callback_data:'profile'},{text:'🏆 Reyting',callback_data:'leaderboard'}],[{text:'❔ Yordam',callback_data:'help'}],[{text:'↗ Do‘stlar chatida Davra',switch_inline_query:''}]]});
+  const menu=()=>({inline_keyboard:[[{text:'🎮 Davrani ochish',...(privateChat?{web_app:{url:origin}}:{url:appLink(env,'home')})}],[{text:'🎴 UNO xona',callback_data:'game_uno'},{text:'⚡ Random raqib',url:appLink(env,'random')}],[{text:'👤 Profilim',callback_data:'profile'},{text:'🏆 Reyting',callback_data:'leaderboard'}],[{text:'🛍 Do‘kon',url:appLink(env,'shop')},{text:'❔ Yordam',callback_data:'help'}],[{text:'↗ Do‘stlar chatida Davra',switch_inline_query:''}]]});
   if(cmd==='/start'){
     await hub.touch(who,rest[0]||'');if(await hub.isBanned(f.id))return send(env,chat.id,'Hisobingiz vaqtincha cheklangan. Qo‘llab-quvvatlash bilan bog‘laning.');
     const body=`Salom, <b>${esc(f.first_name||'do‘stim')}</b>! 👋\n\nDavra — do‘stlaring bilan uchrashib, onlayn UNO o‘ynaydigan platforma.\n\n🎴 <b>UNO</b> — tezkor karta jangi.\n\nXona yarat, havolani ulash va davrani boshlang!`;
@@ -76,6 +94,17 @@ export async function onUpdate(update,env,origin,newRoom){
     const profile=await hub.me(f.id);
     return send(env,chat.id,`🎴 <b>${esc(f.first_name||'O‘yinchi')}</b> UNO xonasini ochdi!\n\n🔑 Kod: <code>${code}</code>\nDo‘stlaringni qo‘shish uchun tugmani bosing.`,{parse_mode:'HTML',reply_markup:{inline_keyboard:[[{text:'🎴 Xonaga qo‘shilish',url:appLink(env,`r_${code}_${profile.publicCode}`)}],[{text:'🎮 Davra katalogi',...(privateChat?{web_app:{url:origin}}:{url:appLink(env,'home')})}]]}});
   }
+  if(cmd==='/shop')return send(env,chat.id,'🛍 <b>Davra do‘koni</b>\n\nStol, karta va profil ramkalarini ko‘rish uchun Mini App do‘konini oching. Xaridlar Telegram Stars orqali amalga oshiriladi.',{parse_mode:'HTML',reply_markup:{inline_keyboard:[[{text:'🛍 Do‘konni ochish',...(privateChat?{web_app:{url:origin+'/?tab=shop'}}:{url:appLink(env,'shop')})}]]}});
+  if(cmd==='/random')return send(env,chat.id,'⚡ <b>Tasodifiy raqib qidirish</b>\n\nDavra reytingingizga yaqin o‘yinchini topishga harakat qiladi. Qidiruv 3 daqiqagacha davom etadi; istalgan vaqtda bekor qilishingiz mumkin.',{parse_mode:'HTML',reply_markup:{inline_keyboard:[[{text:'⚡ Raqib qidirish',url:appLink(env,'random')}]]}});
+  if(cmd==='/terms')return send(env,chat.id,'Davra raqamli mahsulotlari va xarid shartlari:',{reply_markup:{inline_keyboard:[[{text:'📄 Xarid shartlari',url:origin+'/terms.html'}]]}});
+  if(cmd==='/paysupport'){
+    if(!arg){return send(env,chat.id,'⭐ <b>Stars xaridi bo‘yicha yordam</b>\n\nMuammoingizni qisqacha yozing: /paysupport To‘lovdan keyin bezak ko‘rinmadi.\nXarid bo‘yicha yordam so‘rovingiz administratorlarga yuboriladi.',{parse_mode:'HTML'});}
+    const ticket=`⭐ DAVRA TO‘LOV YORDAMI\nFoydalanuvchi: ${f.id} ${f.username?'@'+f.username:''}\nIsm: ${f.first_name||''}\nXabar: ${arg.slice(0,700)}`;
+    const admins=(env.ADMIN_IDS||'').split(',').map(x=>x.trim()).filter(Boolean);
+    if(!admins.length)return send(env,chat.id,'Yordam kanali hozir sozlanmagan. Keyinroq qayta urinib ko‘ring.');
+    const sent=await Promise.all(admins.map(id=>send(env,id,ticket).catch(()=>({ok:false}))));
+    return send(env,chat.id,sent.some(x=>x?.ok)?'✅ Yordam so‘rovingiz yuborildi.':'So‘rovni yuborib bo‘lmadi. Keyinroq urinib ko‘ring.');
+  }
   if(cmd==='/games'){await hub.touch(who);return send(env,chat.id,'Davra o‘yini 🎮\n\n🎴 UNO — rang va karta strategiyasi.\n\nXonani oching va do‘stlaringizni taklif qiling.',{reply_markup:{inline_keyboard:[[{text:'🎴 UNO boshlash',callback_data:'game_uno'}],[{text:'🎮 Ilovani ochish',...(privateChat?{web_app:{url:origin}}:{url:appLink(env,'home')})}]]}});}
   if(cmd==='/profile')return showProfile(env,chat.id,who,hub);
   if(cmd==='/leaderboard')return showLeaderboard(env,chat.id,hub,'week');
@@ -83,7 +112,7 @@ export async function onUpdate(update,env,origin,newRoom){
   if(cmd==='/club')return send(env,chat.id,'🛡 Davra klubini Mini App ichida yarating yoki klub kodi bilan qo‘shiling.',{reply_markup:{inline_keyboard:[[{text:'Klublarni ochish',url:appLink(env,'clubs')}]]}});
   if(cmd==='/challenge')return send(env,chat.id,'⚔️ Do‘stingiz bilan UNO duelini boshlang.',{reply_markup:{inline_keyboard:[[{text:'Challenge yaratish',url:appLink(env,'challenge')}]]}});
   if(cmd==='/events')return send(env,chat.id,'📅 Davra tadbirlari va maxsus vazifalarni Mini App ichidagi Turnir bo‘limidan ko‘ring.',{reply_markup:{inline_keyboard:[[{text:'Tadbirlarni ko‘rish',url:appLink(env,'tournaments')}]]}});
-  if(cmd==='/help')return send(env,chat.id,'Davra yordam 🎮\n/start — bosh menyu\n/games — o‘yin katalogi\n/uno — UNO xonasi ochish\n/profile — profilingiz\n/leaderboard — reyting\n/challenge — duel yaratish\n/tournaments — turnirlar\n/club — klublar\n/events — tadbirlar\n/help — yordam\n\nGuruhga botni qo‘shib, /uno yozing.');
+  if(cmd==='/help')return send(env,chat.id,'Davra yordam 🎮\n/start — bosh menyu\n/games — o‘yin katalogi\n/uno — UNO xonasi ochish\n/random — tasodifiy raqib\n/profile — profilingiz\n/leaderboard — reyting\n/challenge — duel yaratish\n/tournaments — turnirlar\n/club — klublar\n/events — tadbirlar\n/shop — do‘kon\n/terms — xarid shartlari\n/paysupport — to‘lov yordami\n/help — yordam\n\nGuruhga botni qo‘shib, /uno yozing.');
   if(cmd==='/admin'){
     if(!isAdmin(env,f.id))return send(env,chat.id,'⛔ Bu bo‘lim administratorlar uchun.');if(!privateChat)return send(env,chat.id,'Admin panelni bot bilan shaxsiy chatda oching.');
     return send(env,chat.id,'🛡 <b>Davra Admin Panel</b>\n\nFoydalanuvchilar, xonalar, e’lonlar va platforma holatini boshqaring.',{parse_mode:'HTML',reply_markup:{inline_keyboard:[[{text:'🛡 Admin panelni ochish',web_app:{url:origin+'/admin.html'}}],[{text:'📊 Tezkor statistika',callback_data:'admin_stats'},{text:'🛠 Tanaffusni almashtirish',callback_data:'admin_maintenance'}]]}});

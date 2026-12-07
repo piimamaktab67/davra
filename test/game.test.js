@@ -195,3 +195,45 @@ test('bot qiyinligi: oson, o‘rtacha va qiyin rejimlar to‘liq raundni yakunla
     }
   }
 });
+
+test('uzilgan 3+ o‘yinchi chiqarilganda qo‘lidagi kartalar kolodaga qaytadi va navbat saqlanadi', () => {
+  const s = mk(4);
+  // G.start randomizes the first turn; pin it here so the assertion tests
+  // turn preservation rather than depending on random initial state.
+  s.g.turn = s.g.order.indexOf('p0');
+  const before = total(s);
+  const result = G.removePlayer(s, 'p1');
+  assert.equal(result.removed, true);
+  assert.equal(s.players.some(p => p.id === 'p1'), false);
+  assert.equal(s.g.order.includes('p1'), false);
+  assert.equal(s.phase, 'play');
+  assert.equal(total(s), before);
+  assert.equal(G.curId(s), 'p0');
+});
+
+test('navbatdagi uzilgan o‘yinchi chiqarilganda navbat uning keyingi o‘yinchisiga o‘tadi', () => {
+  const s = mk(4);
+  s.g.turn = s.g.order.indexOf('p1');
+  const result = G.removePlayer(s, 'p1');
+  assert.equal(result.removed, true);
+  assert.equal(G.curId(s), 'p2');
+  assert.equal(s.g.order.length, 3);
+});
+
+test('2 o‘yinchili o‘yinda raqib 30 soniyalik uzilishdan keyin olib tashlansa qolgan o‘yinchi g‘olib bo‘ladi', () => {
+  const s = mk(2);
+  const result = G.removePlayer(s, 'p1');
+  assert.equal(result.removed, true);
+  assert.equal(result.winnerId, 'p0');
+  assert.equal(s.phase, 'over');
+  assert.equal(s.winner, 'p0');
+  assert.equal(s.players.length, 1);
+  assert.equal(s.players[0].wins, 1);
+});
+
+test('host chiqib ketganda xona hosti qolgan odamga o‘tadi', () => {
+  const s = mk(3);
+  const result = G.removePlayer(s, 'p0');
+  assert.equal(result.removed, true);
+  assert.equal(s.host, 'p1');
+});

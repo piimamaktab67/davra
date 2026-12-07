@@ -186,6 +186,42 @@ export const skip = s => {
   g.turn = nx(g);
 };
 
+// Remove a player after the reconnect grace period. In a two-player game the
+// remaining player receives a forfeit win; in larger games play continues.
+export const removePlayer = (s, pid) => {
+  const p = P(s, pid);
+  if (!p || p.bot) return { removed: false };
+  const g = s.g;
+  let winnerId = null;
+  if (s.phase === 'play' && g && g.order.includes(pid)) {
+    const index = g.order.indexOf(pid);
+    const wasCurrent = curId(s) === pid;
+    const nextId = g.order.length > 1 ? g.order[(index + (g.dir >= 0 ? 1 : -1) + g.order.length) % g.order.length] : null;
+    if (g.order.length === 2 && nextId) {
+      const survivor = P(s, nextId);
+      if (survivor) {
+        finish(s, survivor);
+        winnerId = survivor.id;
+        g.order = [survivor.id];
+        g.turn = 0;
+      }
+    } else {
+      g.order.splice(index, 1);
+      if (wasCurrent) g.turn = Math.max(0, g.order.indexOf(nextId));
+      else g.turn = Math.max(0, g.order.indexOf(curId(s)));
+      if (g.drew != null && wasCurrent) g.drew = null;
+      if (g.uno?.p === pid) g.uno = null;
+      if (g.chal && (g.chal.by === pid || g.chal.to === pid)) { g.chal = null; g.pend = 0; g.pk = null; }
+      p.hand.forEach(card => g.deck.push(card));
+      shuf(g.deck);
+    }
+  }
+  s.players = s.players.filter(x => x.id !== pid);
+  if (s.host === pid) s.host = s.players.find(x => !x.bot)?.id || s.players[0]?.id || null;
+  s.ev = [{ k: 'leave', p: pid }];
+  return { removed: true, winnerId };
+};
+
 // ---------- Bot ----------
 // Bitta chaqiruv — bitta harakat. true qaytarsa, harakat qilindi.
 export const botAct = (s, pid, difficulty = 'normal') => {
@@ -222,9 +258,9 @@ export const botAct = (s, pid, difficulty = 'normal') => {
 export const view = (s, pid, online) => {
   const g = s.g, me = P(s, pid), live = g && s.phase !== 'lobby';
   const out = {
-    t: 'st', code: s.code, phase: s.phase, host: s.host, rules: s.rules, me: pid, spectator: pid === '__spectator__', tournament: !!s.tournament, challenge: !!s.challenge, seq: s.seq, evId: s.evId, ev: s.ev,
+    t: 'st', code: s.code, phase: s.phase, host: s.host, rules: s.rules, me: pid, spectator: pid === '__spectator__', tournament: !!s.tournament, challenge: !!s.challenge, matchmaking: !!s.matchmaking, seq: s.seq, evId: s.evId, ev: s.ev,
     winner: s.winner, gain: s.gain, mw: s.matchWinner, target: TARGET,
-    players: s.players.map(p => ({ id: p.id, name: p.name, av: p.av, n: p.hand.length, wins: p.wins, pts: p.pts, on: !!p.bot || online.has(p.id), bot: !!p.bot, w: !!p.w })),
+    players: s.players.map(p => ({ id: p.id, name: p.name, av: p.av, n: p.hand.length, wins: p.wins, pts: p.pts, on: !!p.bot || online.has(p.id), offlineFor: p.disconnectedAt ? Math.max(0, Math.ceil((Date.now() - p.disconnectedAt) / 1000)) : 0, offlineUntil: p.disconnectedAt ? p.disconnectedAt + 30_000 : 0, bot: !!p.bot, w: !!p.w })),
     hand: me ? me.hand : [],
     g: live ? {
       top: g.disc[g.disc.length - 1], pile: g.disc.slice(-6), color: g.color, turn: curId(s), dir: g.dir, pend: g.pend, pk: g.pk,

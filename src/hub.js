@@ -1,8 +1,10 @@
 import { DurableObject } from 'cloudflare:workers';
+import { isTournamentCapacity, normalizeTournamentCapacity, tournamentCanStart, pairTournamentPlayers } from './tournament.js';
+import { COSMETICS, getCosmetic, makeInvoicePayload, validateStarPayment, validateStarPreCheckout, STORE_TERMS_VERSION } from './store.js';
+import { QUEUE_TTL_MS, MATCH_ROOM_TTL_MS, choosePair } from './matchmaking.js';
 
 const DAY = 864e5;
 const MAX_CLUB_MEMBERS = 30;
-const MAX_TOURNAMENT_PLAYERS = 16;
 const ACHIEVEMENTS = {
   first_game: { title: 'Birinchi qadam', detail: 'Birinchi UNO o‘yinini yakunladingiz', xp: 20, icon: '🎴' },
   first_win: { title: 'Birinchi g‘alaba', detail: 'Birinchi g‘alabangizni qo‘lga kiritdingiz', xp: 30, icon: '🏆' },
@@ -23,17 +25,6 @@ const DAILY_TASKS = [
   { key: 'play3', title: 'Faol kun', detail: '3 ta UNO o‘yinini yakunlang', metric: 'plays', target: 3, xp: 20, icon: '⚡' },
   { key: 'win1', title: 'G‘alabaga erishing', detail: '1 ta o‘yinda g‘alaba qozoning', metric: 'wins', target: 1, xp: 15, icon: '🏆' },
 ];
-const COSMETICS = [
-  { id: 'frame_default', type: 'frame', title: 'Classic ramka', unlockXp: 0 },
-  { id: 'frame_gold', type: 'frame', title: 'Gold ramka', unlockXp: 500 },
-  { id: 'frame_legend', type: 'frame', title: 'Legend ramka', unlockXp: 1500 },
-  { id: 'table_teal', type: 'table', title: 'Teal stol', unlockXp: 0 },
-  { id: 'table_night', type: 'table', title: 'Night stol', unlockXp: 900 },
-  { id: 'table_royal', type: 'table', title: 'Royal stol', unlockXp: 2000 },
-  { id: 'card_classic', type: 'card', title: 'Classic karta', unlockXp: 0 },
-  { id: 'card_sunset', type: 'card', title: 'Sunset karta', unlockXp: 1200 },
-];
-
 const safeName = (s, max = 22) => String(s || '').replace(/[<>\u0000-\u001f]/g, '').trim().slice(0, max);
 const dayKey = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const monthKey = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tashkent', year: 'numeric', month: '2-digit' }).format(new Date()).slice(0, 7);
@@ -74,6 +65,8 @@ export class Hub extends DurableObject {
     this.q('CREATE TABLE IF NOT EXISTS club_members(club_id TEXT,user_id INTEGER,role TEXT,joined INTEGER,PRIMARY KEY(club_id,user_id),UNIQUE(user_id))');
     this.q('CREATE TABLE IF NOT EXISTS challenges(token TEXT PRIMARY KEY,challenger_id INTEGER,target_id INTEGER,status TEXT,room_code TEXT,created INTEGER,expires INTEGER,winner_id INTEGER)');
     this.q('CREATE TABLE IF NOT EXISTS tournaments(id TEXT PRIMARY KEY,title TEXT,creator_id INTEGER,status TEXT,created INTEGER,started INTEGER,finished INTEGER)');
+    // Additive migration: legacy tournaments retain the previous 16-player capacity.
+    try { this.q('ALTER TABLE tournaments ADD COLUMN capacity INTEGER DEFAULT 16'); } catch {}
     this.q('CREATE TABLE IF NOT EXISTS tournament_players(tournament_id TEXT,user_id INTEGER,seed INTEGER,joined INTEGER,eliminated INTEGER DEFAULT 0,PRIMARY KEY(tournament_id,user_id))');
     this.q('CREATE TABLE IF NOT EXISTS tournament_matches(id TEXT PRIMARY KEY,tournament_id TEXT,round INTEGER,slot INTEGER,p1 INTEGER,p2 INTEGER,winner INTEGER,room_code TEXT,status TEXT,created INTEGER,finished INTEGER)');
     this.q('CREATE INDEX IF NOT EXISTS idx_tournament_matches_round ON tournament_matches(tournament_id,round,status)');
@@ -81,6 +74,16 @@ export class Hub extends DurableObject {
     this.q('CREATE TABLE IF NOT EXISTS notifications_log(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER,kind TEXT,detail TEXT,created INTEGER)');
     this.q('CREATE TABLE IF NOT EXISTS story_images(id TEXT PRIMARY KEY,user_id INTEGER,png BLOB,created INTEGER,expires INTEGER)');
     this.q('CREATE INDEX IF NOT EXISTS idx_story_images_expiry ON story_images(expires)');
+    this.q('CREATE TABLE IF NOT EXISTS star_orders(id TEXT PRIMARY KEY,user_id INTEGER,cosmetic_id TEXT,stars INTEGER,status TEXT,payload TEXT UNIQUE,created INTEGER,expires INTEGER,telegram_charge_id TEXT)');
+    try { this.q('ALTER TABLE star_orders ADD COLUMN prechecked_at INTEGER'); } catch {}
+    this.q('CREATE INDEX IF NOT EXISTS idx_star_orders_user ON star_orders(user_id,created)');
+    this.q('CREATE TABLE IF NOT EXISTS star_payments(telegram_charge_id TEXT PRIMARY KEY,order_id TEXT,user_id INTEGER,stars INTEGER,currency TEXT,created INTEGER,refunded INTEGER DEFAULT 0)');
+    this.q('CREATE TABLE IF NOT EXISTS store_consents(user_id INTEGER PRIMARY KEY,version TEXT,accepted INTEGER)');
+    this.q('CREATE TABLE IF NOT EXISTS matchmaking_queue(user_id INTEGER PRIMARY KEY,rating INTEGER,created INTEGER,status TEXT,match_id TEXT)');
+    this.q('CREATE INDEX IF NOT EXISTS idx_matchmaking_queue_status ON matchmaking_queue(status,created)');
+    this.q('CREATE TABLE IF NOT EXISTS matchmaking_matches(id TEXT PRIMARY KEY,p1 INTEGER,p2 INTEGER,rating1 INTEGER,rating2 INTEGER,status TEXT,room_code TEXT,created INTEGER,updated INTEGER,winner_id INTEGER)');
+    this.q('CREATE INDEX IF NOT EXISTS idx_matchmaking_matches_status ON matchmaking_matches(status,updated)');
+    this.q('CREATE TABLE IF NOT EXISTS rate_limits(bucket TEXT PRIMARY KEY,hits INTEGER NOT NULL,reset_at INTEGER NOT NULL)');
   }
 
   _progress(id) {
@@ -92,7 +95,11 @@ export class Hub extends DurableObject {
       while (this.q('SELECT 1 FROM user_progress WHERE public_code=?', code).length) code = makeCode(8);
       this.q('UPDATE user_progress SET public_code=? WHERE user_id=? AND public_code IS NULL', code, id);
     }
-    for (const c of COSMETICS.filter(x => x.unlockXp === 0)) this.q('INSERT OR IGNORE INTO user_cosmetics(user_id,cosmetic_id,unlocked) VALUES(?,?,?)', id, c.id, Date.now());
+    // Backfill free items and XP rewards for legacy users on every profile load.
+    // This also unlocks new catalog additions for users who already crossed the XP threshold.
+    for (const c of COSMETICS.filter(x => x.unlockXp === 0 || (x.unlockXp > 0 && x.unlockXp <= Number(p.xp || 0)))) {
+      this.q('INSERT OR IGNORE INTO user_cosmetics(user_id,cosmetic_id,unlocked) VALUES(?,?,?)', id, c.id, Date.now());
+    }
     return this.q('SELECT * FROM user_progress WHERE user_id=?', id)[0];
   }
   _xp(id, amount) {
@@ -178,19 +185,31 @@ export class Hub extends DurableObject {
   userIdByPublicCode(code) { return this.q('SELECT user_id FROM user_progress WHERE public_code=?', String(code || '').toUpperCase())[0]?.user_id || 0; }
   publicProfileByCode(code) { const id = this.userIdByPublicCode(code); return id ? this.publicProfile(id) : null; }
   isBanned(id) { return !!(this.q('SELECT banned FROM users WHERE id=?', id)[0]?.banned); }
+  userExists(id) { return !!this.q('SELECT 1 FROM users WHERE id=?', Number(id))[0]; }
+  allowRateLimit(bucket, limit = 5, windowMs = 60_000) {
+    const key = String(bucket).slice(0, 160), now = Date.now();
+    const row = this.q('SELECT hits,reset_at FROM rate_limits WHERE bucket=?', key)[0];
+    if (!row || Number(row.reset_at) <= now) {
+      this.q('INSERT INTO rate_limits(bucket,hits,reset_at) VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET hits=1,reset_at=excluded.reset_at', key, now + windowMs);
+      return true;
+    }
+    if (Number(row.hits) >= limit) return false;
+    this.q('UPDATE rate_limits SET hits=hits+1 WHERE bucket=?', key);
+    return true;
+  }
 
-  game(ids, winner = null, matchKey = '') {
+  game(ids, winner = null, matchKey = '', rankedMatch = false) {
     const n = Date.now(), unique = [...new Set(ids.map(Number).filter(x => Number.isSafeInteger(x) && x > 0))];
     const fresh = matchKey ? unique.filter(id => !this.q('SELECT 1 FROM game_events WHERE user_id=? AND match_key=?', id, matchKey).length) : unique;
-    const ranked = fresh.length >= 2, unlocked = {};
+    const humanGame = fresh.length >= 2, ranked = humanGame && rankedMatch === true, unlocked = {};
     for (const id of fresh) {
       const won = Number(winner) === id ? 1 : 0;
       this.q('UPDATE users SET games=games+1,uno_games=uno_games+1,wins=wins+? WHERE id=?', won, id);
       this.q('INSERT INTO game_events(user_id,game,won,created,match_key,ranked) VALUES(?,?,?,?,?,?)', id, 'uno', won, n, matchKey || null, ranked ? 1 : 0);
-      const xp = (ranked ? 20 : 8) + (won ? 10 : 0);
+      const xp = (humanGame ? 20 : 8) + (won ? 10 : 0);
       this._xp(id, xp);
       this.q('INSERT OR IGNORE INTO daily_progress(user_id,day) VALUES(?,?)', id, dayKey());
-      this.q('UPDATE daily_progress SET plays=plays+1,wins=wins+?,social=social+? WHERE user_id=? AND day=?', won, ranked ? 1 : 0, id, dayKey());
+      this.q('UPDATE daily_progress SET plays=plays+1,wins=wins+?,social=social+? WHERE user_id=? AND day=?', won, humanGame ? 1 : 0, id, dayKey());
       const row = this.q('SELECT uno_games,wins,ref,ref_activated FROM users WHERE id=?', id)[0] || {};
       const count = this._missions(id);
       const allAchievements = this.q('SELECT key FROM user_achievements WHERE user_id=?', id).map(x => x.key);
@@ -198,7 +217,7 @@ export class Hub extends DurableObject {
       if (row.wins >= 1 && !allAchievements.includes('first_win')) unlocked[id] ||= [], unlocked[id].push(...(this._unlock(id, 'first_win') ? ['first_win'] : []));
       if (row.wins >= 5 && !allAchievements.includes('wins_5')) unlocked[id] ||= [], unlocked[id].push(...(this._unlock(id, 'wins_5') ? ['wins_5'] : []));
       if (row.uno_games >= 10 && !allAchievements.includes('games_10')) unlocked[id] ||= [], unlocked[id].push(...(this._unlock(id, 'games_10') ? ['games_10'] : []));
-      if (ranked && row.ref && !row.ref_activated) {
+      if (humanGame && row.ref && !row.ref_activated) {
         this.q('UPDATE users SET ref_activated=1 WHERE id=? AND ref_activated=0', id);
         this._xp(row.ref, 35); this._unlock(row.ref, 'first_referral');
         const activated = this.q('SELECT COUNT(*) c FROM users WHERE ref=? AND ref_activated=1', row.ref)[0].c;
@@ -208,7 +227,6 @@ export class Hub extends DurableObject {
     if (ranked) {
       // Multiplayer Elo: winner is scored against the average rating of all opponents.
       const current = fresh.map(id => ({ id, rating: this._progress(id).rating }));
-      const avg = current.reduce((a, x) => a + x.rating, 0) / current.length;
       for (const p of current) {
         const won = p.id === Number(winner), opponents = current.filter(x => x.id !== p.id);
         const oppAvg = opponents.reduce((a, x) => a + x.rating, 0) / opponents.length;
@@ -339,35 +357,41 @@ export class Hub extends DurableObject {
   }
   clubList(limit = 20) { return this.q("SELECT c.id,c.name,c.member_count,c.invite_code,u.name owner,(SELECT COUNT(*) FROM game_events e JOIN club_members cm ON cm.user_id=e.user_id WHERE cm.club_id=c.id AND e.created>? AND e.ranked=1) weekly_games,(SELECT COALESCE(SUM(e.won),0) FROM game_events e JOIN club_members cm ON cm.user_id=e.user_id WHERE cm.club_id=c.id AND e.created>? AND e.ranked=1) weekly_wins FROM clubs c JOIN users u ON u.id=c.owner_id ORDER BY weekly_wins DESC,weekly_games DESC,c.member_count DESC LIMIT ?", Date.now()-7*DAY,Date.now()-7*DAY,Math.min(50,Math.max(1,limit|0))); }
 
-  createTournament(userId, title) {
-    const name = safeName(title, 36); if (name.length < 3) return { error: 'Turnir nomi kamida 3 ta belgidan iborat bo‘lsin' };
+  createTournament(userId, title, requestedCapacity = 8) {
+    const name = safeName(title, 36);
+    if (name.length < 3) return { error: 'Turnir nomi kamida 3 ta belgidan iborat bo‘lsin' };
+    if (requestedCapacity !== undefined && !isTournamentCapacity(requestedCapacity)) return { error: 'Turnir sig‘imi 4, 8 yoki 16 bo‘lishi kerak' };
+    const capacity = normalizeTournamentCapacity(requestedCapacity);
     const id = crypto.randomUUID().replace(/-/g, '').slice(0, 10).toUpperCase(), now = Date.now();
-    this.q('INSERT INTO tournaments(id,title,creator_id,status,created) VALUES(?,?,?,?,?)', id, name, userId, 'open', now);
+    this.q('INSERT INTO tournaments(id,title,creator_id,status,created,capacity) VALUES(?,?,?,?,?,?)', id, name, userId, 'open', now, capacity);
     this.q('INSERT INTO tournament_players(tournament_id,user_id,seed,joined) VALUES(?,?,?,?)', id, userId, 1, now);
-    return { id, title: name, status: 'open', players: 1 };
+    return { id, title: name, status: 'open', players: 1, capacity };
   }
   joinTournament(id, userId) {
-    const t = this.q('SELECT * FROM tournaments WHERE id=?', String(id).toUpperCase())[0]; if (!t || t.status !== 'open') return { error: 'Turnir topilmadi yoki ro‘yxatdan o‘tish yopilgan' };
-    const count = this.q('SELECT COUNT(*) c FROM tournament_players WHERE tournament_id=?', t.id)[0].c;
-    if (count >= MAX_TOURNAMENT_PLAYERS) return { error: 'Turnir to‘la (16 ishtirokchi)' };
+    const t = this.q('SELECT * FROM tournaments WHERE id=?', String(id).toUpperCase())[0];
+    if (!t || t.status !== 'open') return { error: 'Turnir topilmadi yoki ro‘yxatdan o‘tish yopilgan' };
+    const capacity = normalizeTournamentCapacity(t.capacity, 16);
     const exists = this.q('SELECT 1 FROM tournament_players WHERE tournament_id=? AND user_id=?', t.id, userId).length;
     if (exists) return { error: 'Siz allaqachon qatnashyapsiz' };
+    const count = this.q('SELECT COUNT(*) c FROM tournament_players WHERE tournament_id=?', t.id)[0].c;
+    if (count >= capacity) return { error: `Turnir to‘la (${capacity} ishtirokchi)` };
     this.q('INSERT INTO tournament_players(tournament_id,user_id,seed,joined) VALUES(?,?,?,?)', t.id, userId, count + 1, Date.now());
-    return { ok: true, count: count + 1 };
+    return { ok: true, count: count + 1, capacity, full: count + 1 === capacity };
   }
   startTournament(id, userId) {
     const t = this.q('SELECT * FROM tournaments WHERE id=?', String(id).toUpperCase())[0];
     if (!t || t.creator_id !== userId || t.status !== 'open') return { error: 'Faqat turnir tashkilotchisi boshlashi mumkin' };
+    const capacity = normalizeTournamentCapacity(t.capacity, 16);
     const players = this.q('SELECT tp.user_id,u.name FROM tournament_players tp JOIN users u ON u.id=tp.user_id WHERE tp.tournament_id=? ORDER BY tp.joined,tp.seed', t.id);
-    if (![4, 8, 16].includes(players.length)) return { error: 'Turnirni boshlash uchun 4, 8 yoki 16 ishtirokchi kerak' };
-    this.q("UPDATE tournaments SET status='running',started=? WHERE id=?", Date.now(), t.id);
+    if (!tournamentCanStart(capacity, players.length)) return { error: `Turnirni boshlash uchun aynan ${capacity} ishtirokchi kerak (${players.length}/${capacity})` };
+    this.q("UPDATE tournaments SET status='running',started=? WHERE id=? AND status='open'", Date.now(), t.id);
     const matches = [];
-    for (let i = 0; i < players.length; i += 2) {
+    for (const pair of pairTournamentPlayers(players)) {
       const mid = crypto.randomUUID().replace(/-/g, '').slice(0, 10).toUpperCase();
-      this.q("INSERT INTO tournament_matches(id,tournament_id,round,slot,p1,p2,status,created) VALUES(?,?,?,?,?,?,?,?)", mid, t.id, 1, i / 2 + 1, players[i].user_id, players[i + 1].user_id, 'pending', Date.now());
-      matches.push({ id: mid, round: 1, p1: players[i].user_id, p2: players[i + 1].user_id, p1Name: players[i].name, p2Name: players[i + 1].name });
+      this.q("INSERT INTO tournament_matches(id,tournament_id,round,slot,p1,p2,status,created) VALUES(?,?,?,?,?,?,?,?)", mid, t.id, 1, pair.slot, pair.p1.user_id, pair.p2.user_id, 'pending', Date.now());
+      matches.push({ id: mid, round: 1, p1: pair.p1.user_id, p2: pair.p2.user_id, p1Name: pair.p1.name, p2Name: pair.p2.name });
     }
-    return { tournamentId: t.id, matches };
+    return { tournamentId: t.id, capacity, matches };
   }
   cancelTournament(id,userId) {
     const t=this.q("SELECT id FROM tournaments WHERE id=? AND creator_id=? AND status='open'",String(id).toUpperCase(),userId)[0];if(!t)return {error:'Faqat o‘z ochiq turniringizni bekor qilishingiz mumkin'};
@@ -397,7 +421,7 @@ export class Hub extends DurableObject {
     return { completed: true, nextMatches };
   }
   tournamentList(limit = 15, userId = 0) {
-    return this.q("SELECT t.id,t.title,t.creator_id,t.status,t.created,t.started,t.finished,u.name creator,(SELECT COUNT(*) FROM tournament_players p WHERE p.tournament_id=t.id) players,EXISTS(SELECT 1 FROM tournament_players me WHERE me.tournament_id=t.id AND me.user_id=?) is_joined FROM tournaments t JOIN users u ON u.id=t.creator_id WHERE t.status IN ('open','running','finished') ORDER BY CASE t.status WHEN 'running' THEN 0 WHEN 'open' THEN 1 ELSE 2 END,t.created DESC LIMIT ?", Number(userId) || 0, Math.min(30, Math.max(1, limit | 0)));
+    return this.q("SELECT t.id,t.title,t.creator_id,t.status,t.created,t.started,t.finished,COALESCE(t.capacity,16) capacity,u.name creator,(SELECT COUNT(*) FROM tournament_players p WHERE p.tournament_id=t.id) players,EXISTS(SELECT 1 FROM tournament_players me WHERE me.tournament_id=t.id AND me.user_id=?) is_joined FROM tournaments t JOIN users u ON u.id=t.creator_id WHERE t.status IN ('open','running','finished') ORDER BY CASE t.status WHEN 'running' THEN 0 WHEN 'open' THEN 1 ELSE 2 END,t.created DESC LIMIT ?", Number(userId) || 0, Math.min(30, Math.max(1, limit | 0)));
   }
   tournamentDetail(id) {
     const t = this.q('SELECT t.*,u.name creator FROM tournaments t JOIN users u ON u.id=t.creator_id WHERE t.id=?', String(id).toUpperCase())[0]; if (!t) return null;
@@ -433,6 +457,214 @@ export class Hub extends DurableObject {
     const col = c.type === 'frame' ? 'equipped_frame' : c.type === 'table' ? 'equipped_table' : 'equipped_card';
     this.q(`UPDATE user_progress SET ${col}=? WHERE user_id=?`, cosmeticId, userId); return { ok: true, equipped: cosmeticId };
   }
+
+  shopCatalog(userId, isAdmin = false) {
+    const p = this._progress(userId);
+    const owned = new Set(this.q('SELECT cosmetic_id FROM user_cosmetics WHERE user_id=?', userId).map(x => x.cosmetic_id));
+    const equipped = { frame: p.equipped_frame, table: p.equipped_table, card: p.equipped_card };
+    return {
+      enabled: this.getSetting('stars_shop_enabled', '0') === '1',
+      termsVersion: STORE_TERMS_VERSION,
+      isAdmin: !!isAdmin,
+      items: COSMETICS.map(c => ({ ...c, owned: owned.has(c.id), equipped: equipped[c.type] === c.id })),
+    };
+  }
+  acceptStoreTerms(userId, version) {
+    if (String(version) !== STORE_TERMS_VERSION) return { error: 'Do‘kon shartlari yangilangan. Sahifani yangilang.' };
+    this.q('INSERT INTO store_consents(user_id,version,accepted) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET version=excluded.version,accepted=excluded.accepted', userId, STORE_TERMS_VERSION, Date.now());
+    return { ok: true };
+  }
+  grantCosmetic(userId, cosmeticId, adminId = 0) {
+    const c = getCosmetic(cosmeticId); if (!c) return { error: 'Bezak topilmadi.' };
+    this._progress(userId);
+    const already = this.q('SELECT 1 FROM user_cosmetics WHERE user_id=? AND cosmetic_id=?', userId, c.id).length > 0;
+    this.q('INSERT OR IGNORE INTO user_cosmetics(user_id,cosmetic_id,unlocked) VALUES(?,?,?)', userId, c.id, Date.now());
+    if (adminId) this.log(adminId, 'shop_grant', userId, c.id);
+    return { ok: true, already, item: c };
+  }
+  createStarOrder(userId, cosmeticId) {
+    const item = getCosmetic(cosmeticId);
+    if (!item || item.tier !== 'stars' || !Number.isSafeInteger(item.priceStars) || item.priceStars < 1) return { error: 'Bu mahsulot Stars orqali sotilmaydi.' };
+    const now = Date.now();
+    this.q("UPDATE star_orders SET status='expired' WHERE user_id=? AND cosmetic_id=? AND status='pending' AND expires<=?", userId, item.id, now);
+    if (this.q('SELECT 1 FROM user_cosmetics WHERE user_id=? AND cosmetic_id=?', userId, item.id).length) return { error: 'Bu bezak sizda allaqachon bor.' };
+    const pending = this.q("SELECT id,payload,stars,expires FROM star_orders WHERE user_id=? AND cosmetic_id=? AND status='pending' AND expires>? LIMIT 1", userId, item.id, now)[0];
+    // A cancelled invoice window does not prove that payment failed. Reuse the
+    // same pending order so a second tap cannot strand or duplicate a purchase.
+    if (pending) return { ok: true, reused: true, id: pending.id, payload: pending.payload, stars: Number(pending.stars), title: item.title, description: item.detail, expires: Number(pending.expires) };
+    const enabled = this.getSetting('stars_shop_enabled', '0') === '1';
+    if (!enabled) return { error: 'Stars do‘koni hozircha yopiq.' };
+    const accepted = this.q('SELECT version FROM store_consents WHERE user_id=?', userId)[0];
+    if (accepted?.version !== STORE_TERMS_VERSION) return { error: 'Xarid qilishdan oldin do‘kon shartlarini tasdiqlang.' };
+    const id = crypto.randomUUID().replace(/-/g, '').slice(0, 24), payload = makeInvoicePayload(id), expires = now + 15 * 60_000;
+    this.q("INSERT INTO star_orders(id,user_id,cosmetic_id,stars,status,payload,created,expires) VALUES(?,?,?,?, 'pending',?,?,?)", id, userId, item.id, item.priceStars, payload, now, expires);
+    return { ok: true, id, payload, stars: item.priceStars, title: item.title, description: item.detail, expires };
+  }
+  validateStarOrder(userId, payload, currency, total) {
+    const order = this.q('SELECT * FROM star_orders WHERE payload=? AND user_id=?', String(payload), Number(userId))[0];
+    const result = validateStarPreCheckout(order && { ...order, stars: Number(order.stars), expires: Number(order.expires) }, { currency, total });
+    if (!result.ok) return result;
+    const now = Date.now();
+    this.q("UPDATE star_orders SET prechecked_at=?,expires=MAX(expires,?) WHERE id=? AND status='pending'", now, now + 15 * 60_000, order.id);
+    return { ok: true, order: this.q('SELECT * FROM star_orders WHERE id=?', order.id)[0] };
+  }
+  completeStarOrder(userId, payload, currency, total, chargeId) {
+    const order = this.q('SELECT * FROM star_orders WHERE payload=? AND user_id=?', String(payload), Number(userId))[0];
+    if (!order) return { error: 'Buyurtma topilmadi.' };
+    const charge = String(chargeId || '');
+    const item = getCosmetic(order.cosmetic_id);
+    if (!item) return { error: 'Mahsulot katalogda topilmadi.' };
+
+    // Telegram retries successful_payment updates. Repair a partially completed
+    // fulfilment when the charge was already recorded for this exact order.
+    // This also covers a transient failure between payment insertion and grant.
+    const recorded = charge ? this.q('SELECT * FROM star_payments WHERE telegram_charge_id=?', charge)[0] : null;
+    if (recorded) {
+      const sameOrder = String(recorded.order_id) === String(order.id)
+        && Number(recorded.user_id) === Number(userId)
+        && Number(recorded.stars) === Number(order.stars)
+        && String(recorded.currency) === 'XTR';
+      if (!sameOrder) return { error: 'Bu Telegram to‘lovi avval boshqa buyurtmada ishlatilgan.' };
+      if (Number(recorded.refunded) || order.status === 'refunded') return { error: 'Bu to‘lov qaytarilgan; bezak qayta berilmaydi.' };
+      this.q("UPDATE star_orders SET status='paid',telegram_charge_id=? WHERE id=? AND status IN ('pending','paid')", charge, order.id);
+      this.grantCosmetic(userId, item.id);
+      return { ok: true, duplicate: true, item, stars: Number(order.stars), orderId: order.id };
+    }
+    if (order.status === 'paid' && order.telegram_charge_id === charge) {
+      this.grantCosmetic(userId, item.id);
+      return { ok: true, duplicate: true, item, stars: Number(order.stars), orderId: order.id };
+    }
+    if (!Number(order.prechecked_at)) return { error: 'Telegram oldindan to‘lov tekshiruvini topa olmadim.' };
+    const check = validateStarPayment({ ...order, stars: Number(order.stars), expires: Number(order.expires) }, { currency, total, chargeId: charge });
+    if (!check.ok) return { error: check.error };
+    const now = Date.now();
+    this.q("INSERT INTO star_payments(telegram_charge_id,order_id,user_id,stars,currency,created,refunded) VALUES(?,?,?,?,?,?,0)", charge, order.id, userId, Number(order.stars), 'XTR', now);
+    this.q("UPDATE star_orders SET status='paid',telegram_charge_id=? WHERE id=? AND status='pending'", charge, order.id);
+    this.grantCosmetic(userId, item.id);
+    return { ok: true, item, stars: Number(order.stars), orderId: order.id };
+  }
+  cancelStarOrder(id, userId = 0) {
+    if (Number(userId) > 0) this.q("UPDATE star_orders SET status='cancelled' WHERE id=? AND user_id=? AND status='pending'", String(id), Number(userId));
+    else this.q("UPDATE star_orders SET status='cancelled' WHERE id=? AND status='pending'", String(id));
+  }
+  starOrders(limit = 30) {
+    return this.q('SELECT o.id,o.user_id,u.name,u.username,o.cosmetic_id,o.stars,o.status,o.created,o.expires,o.telegram_charge_id,p.refunded FROM star_orders o LEFT JOIN users u ON u.id=o.user_id LEFT JOIN star_payments p ON p.telegram_charge_id=o.telegram_charge_id ORDER BY o.created DESC LIMIT ?', Math.min(100, Math.max(1, limit | 0))).map(x => ({ ...x, refunded: !!x.refunded }));
+  }
+  starRefundInfo(orderId) {
+    return this.q("SELECT o.id,o.user_id,o.cosmetic_id,o.stars,o.telegram_charge_id,p.refunded FROM star_orders o JOIN star_payments p ON p.order_id=o.id WHERE o.id=? AND o.status='paid'", String(orderId))[0] || null;
+  }
+  markStarRefunded(orderId, adminId) {
+    const row = this.starRefundInfo(orderId); if (!row || row.refunded) return { error: 'Qaytarish uchun to‘lov topilmadi yoki allaqachon qaytarilgan.' };
+    this.q('UPDATE star_payments SET refunded=1 WHERE telegram_charge_id=?', row.telegram_charge_id);
+    this.q("UPDATE star_orders SET status='refunded' WHERE id=?", row.id);
+    const item = getCosmetic(row.cosmetic_id);
+    this.q('DELETE FROM user_cosmetics WHERE user_id=? AND cosmetic_id=?', row.user_id, row.cosmetic_id);
+    if (item) {
+      const col = item.type === 'frame' ? 'equipped_frame' : item.type === 'table' ? 'equipped_table' : 'equipped_card';
+      const fallback = item.type === 'frame' ? 'frame_default' : item.type === 'table' ? 'table_teal' : 'card_classic';
+      this.q(`UPDATE user_progress SET ${col}=? WHERE user_id=? AND ${col}=?`, fallback, row.user_id, row.cosmetic_id);
+    }
+    this.log(adminId, 'shop_refund', row.user_id, row.id); return { ok: true };
+  }
+  expireOrphanMatches(now = Date.now()) {
+    const cutoff = now - MATCH_ROOM_TTL_MS;
+    const stale = this.q("SELECT id FROM matchmaking_matches WHERE status='matched' AND room_code IS NULL AND updated<?", cutoff);
+    for (const row of stale) {
+      this.q("UPDATE matchmaking_matches SET status='cancelled',updated=? WHERE id=? AND status='matched' AND room_code IS NULL", now, row.id);
+      this.q("UPDATE matchmaking_queue SET status='expired',match_id=NULL WHERE match_id=? AND status='matched'", row.id);
+    }
+    return stale.length;
+  }
+  queueJoin(userId) {
+    const now = Date.now();
+    this.expireOrphanMatches(now);
+    this.q("UPDATE matchmaking_queue SET status='expired',match_id=NULL WHERE status='queued' AND created<?", now - QUEUE_TTL_MS);
+    const existing = this.q('SELECT * FROM matchmaking_queue WHERE user_id=?', userId)[0];
+    if (existing?.status === 'queued' && Number(existing.created) > now - QUEUE_TTL_MS) return this.matchStatus(userId);
+    if (existing && ['matched','playing'].includes(existing.status) && existing.match_id) {
+      const m = this.q('SELECT * FROM matchmaking_matches WHERE id=?', existing.match_id)[0];
+      if (m && ['matched','playing'].includes(m.status)) return this.matchStatus(userId);
+    }
+    const rating = Number(this._progress(userId).rating) || 1000;
+    this.q("INSERT INTO matchmaking_queue(user_id,rating,created,status,match_id) VALUES(?,?,?,'queued',NULL) ON CONFLICT(user_id) DO UPDATE SET rating=excluded.rating,created=excluded.created,status='queued',match_id=NULL", userId, rating, now);
+    return { status: 'queued', rating, created: now };
+  }
+  claimMatchPair() {
+    const now = Date.now();
+    this.expireOrphanMatches(now);
+    this.q("UPDATE matchmaking_queue SET status='expired' WHERE status='queued' AND created<?", now - QUEUE_TTL_MS);
+    const rows = this.q("SELECT user_id,rating,created FROM matchmaking_queue WHERE status='queued' ORDER BY created ASC LIMIT 40");
+    const pair = choosePair(rows, now); if (!pair) return null;
+    const id = crypto.randomUUID().replace(/-/g, '').slice(0, 20).toUpperCase();
+    const p1 = Number(pair[0].user_id), p2 = Number(pair[1].user_id);
+    this.q("INSERT INTO matchmaking_matches(id,p1,p2,rating1,rating2,status,created,updated) VALUES(?,?,?,?,?,'matched',?,?)", id, p1, p2, Number(pair[0].rating), Number(pair[1].rating), now, now);
+    this.q("UPDATE matchmaking_queue SET status='matched',match_id=? WHERE user_id IN (?,?) AND status='queued'", id, p1, p2);
+    return { id, p1, p2, rating1: Number(pair[0].rating), rating2: Number(pair[1].rating), status: 'matched' };
+  }
+  setMatchRoom(matchId, code) {
+    this.q("UPDATE matchmaking_matches SET room_code=?,status='matched',updated=? WHERE id=? AND status='matched'", String(code), Date.now(), String(matchId));
+    return this.q('SELECT * FROM matchmaking_matches WHERE id=?', String(matchId))[0] || null;
+  }
+  startMatch(matchId) {
+    const now = Date.now();
+    this.q("UPDATE matchmaking_matches SET status='playing',updated=? WHERE id=? AND status='matched'", now, String(matchId));
+    this.q("UPDATE matchmaking_queue SET status='playing' WHERE match_id=? AND status='matched'", String(matchId));
+    return true;
+  }
+  matchStatus(userId) {
+    const now = Date.now();
+    this.expireOrphanMatches(now);
+    this.q("UPDATE matchmaking_queue SET status='expired',match_id=NULL WHERE user_id=? AND status='queued' AND created<?", Number(userId), now - QUEUE_TTL_MS);
+    const q = this.q('SELECT * FROM matchmaking_queue WHERE user_id=?', userId)[0];
+    if (!q) return { status: 'idle' };
+    if (q.status === 'queued') {
+      const pos = this.q("SELECT COUNT(*) c FROM matchmaking_queue WHERE status='queued' AND created<=?", q.created)[0]?.c || 1;
+      return { status: 'queued', position: pos, waitedMs: Math.max(0, Date.now() - Number(q.created)), rating: Number(q.rating) };
+    }
+    if (q.match_id) {
+      const m = this.q('SELECT * FROM matchmaking_matches WHERE id=?', q.match_id)[0];
+      if (m) {
+        const opponentId = Number(m.p1) === Number(userId) ? Number(m.p2) : Number(m.p1);
+        const opponent = this.q('SELECT name FROM users WHERE id=?', opponentId)[0];
+        return { status: m.status, code: m.room_code || null, opponent: opponent?.name || 'Raqib', rating: Number(q.rating), created: Number(m.created) };
+      }
+    }
+    return { status: q.status || 'idle' };
+  }
+  leaveMatchQueue(userId) {
+    const q = this.q('SELECT * FROM matchmaking_queue WHERE user_id=?', userId)[0];
+    if (!q || q.status === 'idle') return { ok: true, status: 'idle' };
+    if (q.status === 'playing') return { error: 'O‘yin boshlangan. Xonadan chiqish uchun o‘yin sahifasidan foydalaning.' };
+    if (q.match_id) {
+      const m = this.q('SELECT * FROM matchmaking_matches WHERE id=?', q.match_id)[0];
+      if (m?.status === 'playing') return { error: 'O‘yin boshlangan. Xonadan chiqish uchun o‘yin sahifasidan foydalaning.' };
+      this.q("UPDATE matchmaking_matches SET status='cancelled',updated=? WHERE id=? AND status='matched'", Date.now(), q.match_id);
+      this.q("UPDATE matchmaking_queue SET status='cancelled',match_id=NULL WHERE match_id=? AND status IN ('queued','matched')", q.match_id);
+      return { ok: true, status: 'cancelled', code: m?.room_code || null };
+    }
+    this.q("UPDATE matchmaking_queue SET status='cancelled',match_id=NULL WHERE user_id=? AND status='queued'", userId);
+    return { ok: true, status: 'cancelled' };
+  }
+  cancelMatch(matchId) {
+    const m = this.q('SELECT * FROM matchmaking_matches WHERE id=?', String(matchId))[0];
+    if (!m || !['matched','queued'].includes(m.status)) return false;
+    this.q("UPDATE matchmaking_matches SET status='cancelled',updated=? WHERE id=?", Date.now(), String(matchId));
+    this.q("UPDATE matchmaking_queue SET status='cancelled',match_id=NULL WHERE match_id=? AND status IN ('matched','queued')", String(matchId));
+    return true;
+  }
+  finishMatch(matchId, winnerId) {
+    if (!matchId) return false;
+    this.q("UPDATE matchmaking_matches SET status='complete',winner_id=?,updated=? WHERE id=? AND status='playing'", Number(winnerId) || null, Date.now(), String(matchId));
+    this.q("UPDATE matchmaking_queue SET status='complete' WHERE match_id=? AND status='playing'", String(matchId));
+    return true;
+  }
+  abortMatch(matchId) {
+    if (!matchId) return false;
+    this.q("UPDATE matchmaking_matches SET status='abandoned',updated=? WHERE id=? AND status IN ('matched','playing')", Date.now(), String(matchId));
+    this.q("UPDATE matchmaking_queue SET status='abandoned' WHERE match_id=? AND status IN ('matched','playing')", String(matchId));
+    return true;
+  }
+  matchById(matchId) { return this.q('SELECT * FROM matchmaking_matches WHERE id=?', String(matchId))[0] || null; }
 
   createEvent(title, description, starts, ends, adminId) {
     const id = crypto.randomUUID().slice(0, 12).toUpperCase(), now = Date.now();

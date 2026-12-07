@@ -3,6 +3,8 @@ import * as G from './game.js';
 import { check, tu } from './tg.js';
 import { onUpdate, api } from './bot.js';
 import { buildStorySvg } from './story.js';
+import { getCosmetic } from './store.js';
+import { lifecycle, heartbeatExpired, matchmakingSetupDeadline, roomIdleWindow } from './matchmaking.js';
 export { Hub } from './hub.js';
 
 const ALPHABET='ABCDEFGHJKMNPQRSTUVWXYZ';
@@ -11,9 +13,17 @@ const room=(env,code)=>env.ROOM.get(env.ROOM.idFromName(code));
 const hub=env=>env.HUB.get(env.HUB.idFromName('main'));
 const adminIds=env=>(env.ADMIN_IDS||'').split(',').map(x=>x.trim()).filter(Boolean);
 const DAY=864e5;
+const TEN_MINUTES=10*60_000;
+
+async function privateClientBucket(req) {
+  const ip = req.headers.get('CF-Connecting-IP') || req.headers.get('True-Client-IP') || 'unavailable';
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`davra-rate-v1:${ip}`));
+  return [...new Uint8Array(bytes)].slice(0, 16).map(x => x.toString(16).padStart(2, '0')).join('');
+}
 
 const newRoom=async(env,host=0)=>{
   try{if((await hub(env).maintenance()).enabled)return null;}catch(e){console.error('Maintenance check failed',e);return null;}
+  if(Number(host)>0&&!(await hub(env).allowRateLimit(`room-user:${Number(host)}`,8,TEN_MINUTES)))return null;
   for(let i=0;i<8;i++){const code=gen();if(await room(env,code).make(code,host)){try{await hub(env).trackRoom(code,'uno',host,0,'lobby');}catch{}return code;}}
   return null;
 };
@@ -52,6 +62,25 @@ async function notifyTournamentPlayers(env,h,matches,title){
     }
   }
 }
+async function createRandomMatchRoom(env,h,pair){
+  if(!pair)return null;
+  let code=null;
+  try {
+    code=await newRoom(env,pair.p1);
+    if(!code)throw new Error('Match xonasi uchun limit yoki server xatosi');
+    const configured=await room(env,code).configureMatchmaking(pair.id,pair.p1,pair.p2);
+    if(!configured)throw new Error('Match xonasi sozlanmadi');
+    const saved=await h.setMatchRoom(pair.id,code);
+    if(!saved?.room_code)throw new Error('Match xonasi bazaga yozilmadi');
+    return {id:pair.id,code};
+  } catch(error) {
+    console.error('Random match room creation failed:',error);
+    if(code){try{await room(env,code).adminClose();await h.closeRoom(code);}catch{}}
+    await h.cancelMatch(pair.id).catch(()=>{});
+    return null;
+  }
+}
+
 const jsonError=(message,status=400)=>Response.json({ok:false,error:message},{status});
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 async function runBroadcast(env,h,bid,text,ids){
@@ -70,6 +99,15 @@ export default {
   async fetch(req,env,ctx){
     const u=new URL(req.url),path=u.pathname;
     if(path==='/api/cfg')return Response.json({bot:env.BOT_USERNAME||'',telegram:!!(env.BOT_TOKEN&&env.BOT_USERNAME),games:['uno']});
+    if(path==='/api/health'&&req.method==='GET'){
+      try{
+        const maintenance=await hub(env).maintenance();
+        return Response.json({ok:true,service:'davra',maintenance:maintenance.enabled},{headers:{'cache-control':'no-store'}});
+      }catch(error){
+        console.error('Health check failed:',error);
+        return Response.json({ok:false,service:'davra'},{status:503,headers:{'cache-control':'no-store'}});
+      }
+    }
     if(path==='/api/story'&&req.method==='GET')return new Response(buildStorySvg(Object.fromEntries(u.searchParams)),{headers:{'content-type':'image/svg+xml; charset=utf-8','cache-control':'public, max-age=60','x-content-type-options':'nosniff'}});
     if(path==='/api/story/upload'&&req.method==='POST'){
       const a=await userAuth(req,env);if(a.error)return jsonError(a.error,a.status);
@@ -156,14 +194,59 @@ export default {
       if(!await room(env,result.roomCode).has())return jsonError('Challenge xona yopilgan. Yangi challenge yarating.',410);
       await room(env,result.roomCode).configureChallenge(String(b.token),result.challengerId,result.targetId);return Response.json({ok:true,code:result.roomCode});
     }
+    if(path==='/api/matchmaking/join'&&req.method==='POST'){
+      const a=await userAuth(req,env);if(a.error)return jsonError(a.error,a.status);
+      const maintenance=await hub(env).maintenance();if(maintenance.enabled)return jsonError(maintenance.message||'Texnik tanaffus',503);
+      if(!(await hub(env).allowRateLimit(`matchmaking:${a.user.id}`,5,15_000)))return jsonError('Juda tez-tez qidiruv yuborildi. Biroz kuting.',429);
+      await hub(env).queueJoin(a.user.id);
+      const pair=await hub(env).claimMatchPair();if(pair)await createRandomMatchRoom(env,hub(env),pair);
+      return Response.json({ok:true,...await hub(env).matchStatus(a.user.id)});
+    }
+    if(path==='/api/matchmaking/status'&&req.method==='GET'){
+      const a=await userAuth(req,env);if(a.error)return jsonError(a.error,a.status);
+      const h=hub(env);
+      // Keep pairing alive as queue ratings become compatible over time, even
+      // when no brand-new user arrives to trigger another join request.
+      const maintenance=await h.maintenance();
+      if(!maintenance.enabled){const pair=await h.claimMatchPair();if(pair)await createRandomMatchRoom(env,h,pair);}
+      return Response.json({ok:true,...await h.matchStatus(a.user.id)});
+    }
+    if(path==='/api/matchmaking/leave'&&req.method==='POST'){
+      const a=await userAuth(req,env);if(a.error)return jsonError(a.error,a.status);
+      const result=await hub(env).leaveMatchQueue(a.user.id);if(result.error)return jsonError(result.error,409);
+      if(result.code){try{await room(env,result.code).adminClose();await hub(env).closeRoom(result.code);}catch{}}
+      return Response.json({ok:true,status:result.status||'idle'});
+    }
+    if(path==='/api/shop'&&req.method==='GET'){
+      const a=await userAuth(req,env);if(a.error)return jsonError(a.error,a.status);
+      const catalog=await hub(env).shopCatalog(a.user.id,adminIds(env).includes(String(a.user.id)));return Response.json({ok:true,...catalog});
+    }
+    if(path==='/api/shop/purchase'&&req.method==='POST'){
+      const a=await userAuth(req,env);if(a.error)return jsonError(a.error,a.status);
+      const b=await req.json().catch(()=>({})),h=hub(env),isAdmin=adminIds(env).includes(String(a.user.id));
+      const itemId=String(b.id||''),item=getCosmetic(itemId);if(!item)return jsonError('Bezak topilmadi.',404);
+      if(isAdmin||item.tier==='free'){const granted=await h.grantCosmetic(a.user.id,itemId,isAdmin?a.user.id:0);return granted.error?jsonError(granted.error):Response.json({ok:true,granted:true,already:granted.already,adminFree:true});}
+      if(b.agreeTerms!==true)return jsonError('Xarid shartlarini tasdiqlash kerak.',400);
+      const consent=await h.acceptStoreTerms(a.user.id,b.termsVersion);if(consent.error)return jsonError(consent.error);
+      const order=await h.createStarOrder(a.user.id,itemId);if(order.error)return jsonError(order.error,409);
+      if(!env.BOT_TOKEN){await h.cancelStarOrder(order.id,a.user.id);return jsonError('Telegram bot to‘lov tizimi sozlanmagan.',503);}
+      const invoice=await api(env,'createInvoiceLink',{title:order.title,description:order.description,payload:order.payload,currency:'XTR',prices:[{label:order.title,amount:order.stars}]});
+      if(!invoice?.ok||!invoice.result){await h.cancelStarOrder(order.id,a.user.id);return jsonError('Telegram Stars hisob oynasini yaratib bo‘lmadi.',503);}
+      return Response.json({ok:true,invoiceUrl:invoice.result,stars:order.stars,orderId:order.id});
+    }
+    if(path==='/api/shop/cancel'&&req.method==='POST'){
+      const a=await userAuth(req,env);if(a.error)return jsonError(a.error,a.status);
+      const b=await req.json().catch(()=>({}));await hub(env).cancelStarOrder(String(b.orderId||''),a.user.id);
+      return Response.json({ok:true});
+    }
     if(path==='/api/tournaments'&&req.method==='GET'){
       const a=await userAuth(req,env);if(a.error)return jsonError(a.error,a.status);
       const h=hub(env),id=u.searchParams.get('id');
-      if(id){const t=await h.tournamentDetail(id);if(!t)return jsonError('Turnir topilmadi',404);const myMatch=(t.matches||[]).find(m=>m.status==='playing'&&(Number(m.p1)===a.user.id||Number(m.p2)===a.user.id));return Response.json({ok:true,tournament:{id:t.id,title:t.title,creator:t.creator,status:t.status,created:t.created,started:t.started,finished:t.finished,players:t.players.map(p=>({name:p.name,seed:p.seed,eliminated:!!p.eliminated,rating:p.rating})),matches:t.matches.map(m=>({id:m.id,round:m.round,slot:m.slot,p1:m.p1_name||'O‘yinchi',p2:m.p2_name||'O‘yinchi',winner:m.winner_name||null,status:m.status})),isCreator:Number(t.creator_id)===a.user.id,isJoined:t.players.some(p=>Number(p.user_id)===a.user.id),myMatchCode:myMatch?.room_code||null}});}
-      const tournaments=await h.tournamentList(20,a.user.id);return Response.json({ok:true,tournaments:tournaments.map(t=>({id:t.id,title:t.title,creator:t.creator,status:t.status,created:t.created,started:t.started,finished:t.finished,players:t.players,isJoined:!!t.is_joined,isCreator:Number(t.creator_id)===a.user.id}))});
+      if(id){const t=await h.tournamentDetail(id);if(!t)return jsonError('Turnir topilmadi',404);const myMatch=(t.matches||[]).find(m=>m.status==='playing'&&(Number(m.p1)===a.user.id||Number(m.p2)===a.user.id));return Response.json({ok:true,tournament:{id:t.id,title:t.title,creator:t.creator,status:t.status,capacity:Number(t.capacity)||16,created:t.created,started:t.started,finished:t.finished,players:t.players.map(p=>({name:p.name,seed:p.seed,eliminated:!!p.eliminated,rating:p.rating})),matches:t.matches.map(m=>({id:m.id,round:m.round,slot:m.slot,p1:m.p1_name||'O‘yinchi',p2:m.p2_name||'O‘yinchi',winner:m.winner_name||null,status:m.status})),isCreator:Number(t.creator_id)===a.user.id,isJoined:t.players.some(p=>Number(p.user_id)===a.user.id),myMatchCode:myMatch?.room_code||null}});}
+      const tournaments=await h.tournamentList(20,a.user.id);return Response.json({ok:true,tournaments:tournaments.map(t=>({id:t.id,title:t.title,creator:t.creator,status:t.status,capacity:Number(t.capacity)||16,created:t.created,started:t.started,finished:t.finished,players:t.players,isJoined:!!t.is_joined,isCreator:Number(t.creator_id)===a.user.id}))});
     }
     if(path==='/api/tournaments/create'&&req.method==='POST'){
-      const a=await userAuth(req,env);if(a.error)return jsonError(a.error,a.status);const b=await req.json();const result=await hub(env).createTournament(a.user.id,b.title);return result.error?jsonError(result.error):Response.json({ok:true,tournament:result});
+      const a=await userAuth(req,env);if(a.error)return jsonError(a.error,a.status);const b=await req.json();const result=await hub(env).createTournament(a.user.id,b.title,b.capacity);return result.error?jsonError(result.error):Response.json({ok:true,tournament:result});
     }
     if(path==='/api/tournaments/join'&&req.method==='POST'){
       const a=await userAuth(req,env);if(a.error)return jsonError(a.error,a.status);const b=await req.json();const result=await hub(env).joinTournament(b.id,a.user.id);return result.error?jsonError(result.error):Response.json({ok:true,...result});
@@ -183,22 +266,30 @@ export default {
     }
     if(path==='/api/new'&&req.method==='GET'){
       const mt=await hub(env).maintenance();if(mt.enabled)return jsonError(mt.message||'Texnik tanaffus',503);
+      const bucket=await privateClientBucket(req);if(!(await hub(env).allowRateLimit(`room-ip:${bucket}`,4,TEN_MINUTES)))return jsonError('Juda ko‘p xona yaratildi. 10 daqiqadan keyin qayta urinib ko‘ring.',429);
       const code=await newRoom(env);return code?Response.json({code}):jsonError('Hozir xona ochilmadi',503);
     }
     if(path==='/api/tg'&&req.method==='POST'){
       if(!env.WEBHOOK_SECRET||req.headers.get('X-Telegram-Bot-Api-Secret-Token')!==env.WEBHOOK_SECRET)return new Response('no',{status:403});
-      const update=await req.json();ctx.waitUntil(onUpdate(update,env,u.origin,newRoom).catch(err=>console.error('Telegram update error:',err)));
+      const update=await req.json();
+      // Payment-critical updates are completed inside the webhook request. This avoids
+      // acknowledging a successful payment before the durable item grant has finished.
+      if(update?.pre_checkout_query || update?.message?.successful_payment){
+        try{await onUpdate(update,env,u.origin,newRoom);return new Response('ok');}
+        catch(error){console.error('Critical Telegram payment update failed; Telegram may retry:',error);return new Response('temporary payment processing error',{status:500});}
+      }
+      ctx.waitUntil(onUpdate(update,env,u.origin,newRoom).catch(err=>console.error('Telegram update error:',err)));
       return new Response('ok');
     }
     if(env.WEBHOOK_SECRET&&u.searchParams.get('key')===env.WEBHOOK_SECRET){
       if(path==='/api/stats')return Response.json(await hub(env).stats());
       if(path==='/api/setup'){
         if(!env.BOT_TOKEN||!env.BOT_USERNAME)return jsonError('BOT_TOKEN va BOT_USERNAME secretlari kerak',400);
-        const publicCommands=[{command:'start',description:'Davra bosh menyusi'},{command:'games',description:'UNO o‘yini'},{command:'uno',description:'UNO xonasi ochish'},{command:'profile',description:'Profil va statistika'},{command:'leaderboard',description:'Haftalik reyting'},{command:'tournaments',description:'UNO turnirlari'},{command:'club',description:'Davra klublari'},{command:'challenge',description:'Do‘st bilan duel'},{command:'events',description:'Davra tadbirlari'},{command:'help',description:'Yordam'}];
+        const publicCommands=[{command:'start',description:'Davra bosh menyusi'},{command:'games',description:'UNO o‘yini'},{command:'uno',description:'UNO xonasi ochish'},{command:'profile',description:'Profil va statistika'},{command:'leaderboard',description:'Haftalik reyting'},{command:'tournaments',description:'UNO turnirlari'},{command:'club',description:'Davra klublari'},{command:'challenge',description:'Do‘st bilan duel'},{command:'events',description:'Davra tadbirlari'},{command:'random',description:'Tasodifiy raqib topish'},{command:'shop',description:'Stol va karta bezaklari'},{command:'terms',description:'Xarid shartlari'},{command:'paysupport',description:'Stars xaridi bo‘yicha yordam'},{command:'help',description:'Yordam'}];
         const adminCommands=[...publicCommands,{command:'admin',description:'Administrator paneli'},{command:'stats',description:'Davra statistikasi'},{command:'ban',description:'Foydalanuvchini cheklash'},{command:'unban',description:'Cheklovni olib tashlash'},{command:'announce',description:'E’lon yuborish'},{command:'maintenance',description:'Texnik tanaffusni boshqarish'}];
         const adminScopes=adminIds(env).map(Number).filter(id=>Number.isSafeInteger(id)&&id>0);
         const results=await Promise.all([
-          api(env,'setWebhook',{url:u.origin+'/api/tg',secret_token:env.WEBHOOK_SECRET,allowed_updates:['message','callback_query','my_chat_member','inline_query']}),
+          api(env,'setWebhook',{url:u.origin+'/api/tg',secret_token:env.WEBHOOK_SECRET,allowed_updates:['message','callback_query','my_chat_member','inline_query','pre_checkout_query']}),
           api(env,'setMyCommands',{commands:publicCommands}),
           ...adminScopes.map(chatId=>api(env,'setMyCommands',{scope:{type:'chat',chat_id:chatId},commands:adminCommands})),
           api(env,'setChatMenuButton',{menu_button:{type:'web_app',text:'Davra',web_app:{url:u.origin}}})
@@ -232,7 +323,7 @@ export default {
       if(path==='/api/admin/announce'&&req.method==='POST'){
         const b=await req.json(),text=String(b.text||'').trim();if(!text||text.length>900)return jsonError('Xabar 1–900 belgi oralig‘ida bo‘lishi kerak');
         const ids=await h.broadcastTargets(300),id=crypto.randomUUID();await h.createBroadcast(id,text,ids.length,aid);
-        ctx.waitUntil(runBroadcast(env,h,id,text,ids).catch(e=>{console.error('Broadcast failed',e);h.updateBroadcast(id,0,ids.length,'failed');}));
+        ctx.waitUntil(runBroadcast(env,h,id,text,ids).catch(async e=>{console.error('Broadcast failed',e);await h.updateBroadcast(id,0,ids.length,'failed');}));
         return Response.json({ok:true,id,total:ids.length,status:'queued'});
       }
       if(path==='/api/admin/broadcast'&&req.method==='GET'){
@@ -251,6 +342,21 @@ export default {
       if(path==='/api/admin/event'&&req.method==='DELETE'){
         const id=u.searchParams.get('id');if(!id)return jsonError('Tadbir ID kerak');await h.deactivateEvent(id,aid);return Response.json({ok:true});
       }
+      if(path==='/api/admin/shop'&&req.method==='GET'){const [enabled,orders,catalog]=await Promise.all([h.getSetting('stars_shop_enabled','0'),h.starOrders(30),h.shopCatalog(aid,true)]);return Response.json({ok:true,enabled:enabled==='1',orders,catalog:catalog.items});}
+      if(path==='/api/admin/shop'&&req.method==='POST'){
+        const b=await req.json().catch(()=>({}));await h.setSetting('stars_shop_enabled',b.enabled?'1':'0',aid);return Response.json({ok:true,enabled:b.enabled===true});
+      }
+      if(path==='/api/admin/shop/grant'&&req.method==='POST'){
+        const b=await req.json().catch(()=>({})),target=Number(b.userId);if(!Number.isSafeInteger(target)||target<=0)return jsonError('Foydalanuvchi ID noto‘g‘ri');
+        if(!(await h.userExists(target)))return jsonError('Bu Telegram ID bilan Davra foydalanuvchisi topilmadi.',404);
+        const granted=await h.grantCosmetic(target,String(b.cosmeticId||''),aid);return granted.error?jsonError(granted.error):Response.json({ok:true,already:granted.already});
+      }
+      if(path==='/api/admin/shop/refund'&&req.method==='POST'){
+        const b=await req.json().catch(()=>({})),row=await h.starRefundInfo(String(b.orderId||''));if(!row||row.refunded)return jsonError('To‘lov topilmadi yoki qaytarilgan.',404);
+        const result=await api(env,'refundStarPayment',{user_id:Number(row.user_id),telegram_payment_charge_id:row.telegram_charge_id});
+        if(!result?.ok)return jsonError(result?.description||'Telegram to‘lovni qaytara olmadi.',502);
+        const done=await h.markStarRefunded(row.id,aid);return done.error?jsonError(done.error,409):Response.json({ok:true,refunded:true});
+      }
       if(path==='/api/admin/analytics'&&req.method==='GET'){const [stats,events,tournaments,clubs]=await Promise.all([h.stats(),h.events(20),h.tournamentList(20),h.clubList(20)]);return Response.json({ok:true,stats,events,tournaments,clubs});}
       return jsonError('Admin API topilmadi',404);
     }
@@ -263,15 +369,26 @@ export default {
 
 class Room extends DurableObject {
   constructor(ctx,env){super(ctx,env);this.env=env;ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping','pong'));ctx.blockConcurrencyWhile(async()=>{this.s=(await ctx.storage.get('s'))||null;});}
-  async make(code,ownerTgId=0){if(this.s)return false;this.s=G.create(code);try{const settings=await hub(this.env).gameSettings();this.s.rules={...this.s.rules,...settings.defaultRules};this.s.botDifficulty=settings.botDifficulty;}catch(e){console.error('Game defaults unavailable:',e);this.s.botDifficulty='normal';}this.s.ownerTgId=Number(ownerTgId)||0;this.s.exp=Date.now()+DAY;this.s.emptyAt=Date.now()+5*60*1000;await this.save();await this.arm();return true;}
+  async make(code,ownerTgId=0){if(this.s)return false;this.s=G.create(code);try{const settings=await hub(this.env).gameSettings();this.s.rules={...this.s.rules,...settings.defaultRules};this.s.botDifficulty=settings.botDifficulty;}catch(e){console.error('Game defaults unavailable:',e);this.s.botDifficulty='normal';}this.s.ownerTgId=Number(ownerTgId)||0;this.s.exp=Date.now()+DAY;this.s.idleAt=Date.now()+lifecycle.initialRoomTtlMs;this.s.emptyAt=Date.now()+lifecycle.initialRoomTtlMs;await this.save();await this.arm();return true;}
   has(){return !!this.s;}
   save(){return this.ctx.storage.put('s',this.s);}
   online(){const on=new Set();for(const ws of this.ctx.getWebSockets()){const a=ws.deserializeAttachment();if(a?.pid&&ws.readyState===1)on.add(a.pid);}return on;}
   pub(){if(!this.s)return;const on=this.online();for(const ws of this.ctx.getWebSockets()){const a=ws.deserializeAttachment();if(ws.readyState===1)try{if(a?.watch)ws.send(JSON.stringify(G.view(this.s,'__spectator__',on)));else if(a?.pid)ws.send(JSON.stringify(G.view(this.s,a.pid,on)));}catch{}}}
   fail(ws,message){try{ws.send(JSON.stringify({t:'err',m:message}));}catch{}}
   sched(){const s=this.s;s.botAt=0;if(s.phase!=='play'||!this.online().size)return;const current=G.P(s,G.curId(s));if(current&&current.bot)s.botAt=Date.now()+1100+Math.floor(Math.random()*800);}
-  async arm(){const times=[this.s.exp,this.s.botAt,this.s.emptyAt].filter(Boolean);if(times.length)await this.ctx.storage.setAlarm(Math.min(...times));}
-  async commit(fn){const s=this.s,prev=s.ev;s.ev=null;const err=fn();if(err){s.ev=prev;return err;}if(s.ev)s.evId++;else s.ev=[];s.seq++;s.exp=Date.now()+DAY;this.sched();await this.save();await this.arm();this.pub();return null;}
+  async arm(){
+    if(!this.s)return;
+    const s=this.s,now=Date.now(),times=[s.exp,s.botAt,s.emptyAt,s.idleAt,s.closeAt,matchmakingSetupDeadline(s.matchmaking,s.phase)].filter(x=>Number(x)>0);
+    for(const p of s.players||[])if(p.disconnectedAt)times.push(Number(p.disconnectedAt)+lifecycle.disconnectGraceMs);
+    for(const ws of this.ctx.getWebSockets()){
+      if(ws.readyState!==1)continue;const a=ws.deserializeAttachment();if(!a?.pid)continue;
+      let stamp=null;try{stamp=this.ctx.getWebSocketAutoResponseTimestamp?.(ws)||null;}catch{}
+      const last=stamp instanceof Date?stamp.getTime():Number(a.connectedAt)||now;
+      times.push(last+lifecycle.heartbeatTimeoutMs);
+    }
+    if(times.length)await this.ctx.storage.setAlarm(Math.max(now+1000,Math.min(...times)));
+  }
+  async commit(fn){const s=this.s,prev=s.ev;s.ev=null;const err=fn();if(err){s.ev=prev;return err;}if(s.ev)s.evId++;else s.ev=[];s.seq++;const now=Date.now();s.exp=now+DAY;s.idleAt=now+roomIdleWindow(s.phase);this.sched();await this.save();await this.arm();this.pub();return null;}
   async fetch(req){if(!this.s)return new Response('Xona topilmadi',{status:404});const [client,server]=Object.values(new WebSocketPair());this.ctx.acceptWebSocket(server);return new Response(null,{status:101,webSocket:client});}
   async webSocketMessage(ws, raw) {
     let m; try { if (typeof raw !== 'string' || raw.length > 8192) return; m = JSON.parse(raw); } catch { return; }
@@ -291,6 +408,7 @@ class Room extends DurableObject {
         } catch (e) { console.error('Hub auth failed', e); }
       }
       if (m.watch) {
+        if (s.matchmaking) { this.fail(ws, 'Tasodifiy match adolatli bo‘lishi uchun tomoshabin rejimi o‘chiq.'); return ws.close(4003, 'match-spectator-disabled'); }
         // Spectators receive only the public projection; they never occupy a player slot.
         ws.serializeAttachment({ watch: true, tgId });
         try { ws.send(JSON.stringify(G.view(s, '__spectator__', this.online()))); } catch {}
@@ -302,23 +420,32 @@ class Room extends DurableObject {
         const allowed = tgId === s.challenge.challengerId || (s.challenge.targetId && tgId === s.challenge.targetId);
         if (!allowed) { this.fail(ws, 'Bu challenge shaxsiy taklif orqali ochilgan.'); return ws.close(4003, 'not-in-challenge'); }
       }
+      if (s.matchmaking && (!tgId || !s.matchmaking.players.includes(tgId))) { this.fail(ws, 'Bu tasodifiy match boshqa o‘yinchilar uchun yopiq.'); return ws.close(4003, 'not-in-match'); }
       if (!m.init && String(m.tok || '').startsWith('tg')) { this.fail(ws, 'Telegram sessiyasi tasdiqlanmagan'); return ws.close(4003, 'unverified-telegram'); }
       if (typeof m.tok !== 'string' || m.tok.length < 8) { this.fail(ws, 'O‘yinchi sessiyasi yaroqsiz'); return ws.close(4003, 'bad-session'); }
       const tok = m.tok.slice(0, 60); s.emptyAt = 0; let p = s.players.find(x => x.tok === tok);
       if (!p) {
+        if (s.phase !== 'lobby') { this.fail(ws, 'O‘yin boshlangan. Yangi o‘yinchi qo‘shila olmaydi.'); return ws.close(4001, 'game-already-started'); }
         if (s.players.length >= G.MAX_PLAYERS) { this.fail(ws, 'Xona to‘la (10 kishi)'); return ws.close(4001, 'full'); }
+        if (s.matchmaking && s.players.filter(x => !x.bot).length >= 2) { this.fail(ws, 'Tasodifiy match ishtirokchilari to‘la.'); return ws.close(4001, 'match-full'); }
         let playerName = String(m.name || '').trim().slice(0, 14) || 'Mehmon', base = playerName, n = 2;
         while (s.players.some(x => x.name === playerName)) playerName = base + ' ' + n++;
-        p = { id: crypto.randomUUID().slice(0, 8), tok, name: playerName, av: G.AV.includes(m.av) ? m.av : G.AV[0], hand: [], wins: 0, pts: 0, w: s.phase === 'play' };
+        p = { id: crypto.randomUUID().slice(0, 8), tok, name: playerName, av: G.AV.includes(m.av) ? m.av : G.AV[0], hand: [], wins: 0, pts: 0, w: false, disconnectedAt: 0 };
         s.players.push(p);
       }
+      p.disconnectedAt = 0; p.lastConnectedAt = Date.now();
+      if (tgId) { s.participantTgIds = [...new Set([...(s.participantTgIds || []), tgId])]; }
       if (s.ownerTgId && tok === 'tg' + s.ownerTgId) s.host = p.id; else if (!s.host) s.host = p.id;
       for (const other of this.ctx.getWebSockets()) {
         const a = other.deserializeAttachment();
         if (a?.pid === p.id && other !== ws) try { other.close(4000, 'replaced'); } catch {}
       }
-      ws.serializeAttachment({ pid: p.id, tgId: tok.startsWith('tg') ? Number(tok.slice(2)) : 0 }); pid = p.id;
+      ws.serializeAttachment({ pid: p.id, tgId: tok.startsWith('tg') ? Number(tok.slice(2)) : 0, connectedAt: Date.now() }); pid = p.id;
       err = await this.commit(() => null);
+      if (s.matchmaking && s.phase === 'lobby' && s.players.filter(x => !x.bot).length === 2 && this.online().size === 2) {
+        await this.commit(() => { G.start(s); return null; });
+        await hub(this.env).startMatch(s.matchmaking.id);
+      }
       try { const hp = G.P(s, s.host), hid = hp?.tok?.startsWith('tg') ? Number(hp.tok.slice(2)) : 0; await hub(this.env).trackRoom(s.code, 'uno', hid, this.online().size, s.phase); } catch {}
       return;
     }
@@ -330,9 +457,9 @@ class Room extends DurableObject {
     const host = pid === s.host, idle = s.phase !== 'play';
     err = await this.commit(() => {
       switch (m.t) {
-        case 'start': if (host && idle && s.players.length > 1 && !(s.tournament && s.phase === 'over') && !(s.challenge && s.phase === 'over')) G.start(s); return null;
-        case 'rule': if (host && idle && !s.tournament && !s.challenge) for (const k of ['stack', 'chal', 'match']) if (k in m) s.rules[k] = !!m[k]; return null;
-        case 'bot': if (host && idle && !s.tournament && !s.challenge) G.addBot(s); return null;
+        case 'start': if (!s.matchmaking && host && idle && s.players.length > 1 && s.players.every(p=>p.bot||this.online().has(p.id)) && !(s.tournament && s.phase === 'over') && !(s.challenge && s.phase === 'over')) G.start(s); return null;
+        case 'rule': if (host && idle && !s.tournament && !s.challenge && !s.matchmaking) for (const k of ['stack', 'chal', 'match']) if (k in m) s.rules[k] = !!m[k]; return null;
+        case 'bot': if (host && idle && !s.tournament && !s.challenge && !s.matchmaking) G.addBot(s); return null;
         case 'kick': {
           if (!host || !idle || s.tournament || s.challenge || typeof m.id !== 'string' || m.id === s.host) return null;
           const i = s.players.findIndex(x => x.id === m.id); if (i < 0) return null;
@@ -355,38 +482,89 @@ class Room extends DurableObject {
     });
     if (err) this.fail(ws, err);
     if (!err) { try { const hp = G.P(s, s.host), hid = hp?.tok?.startsWith('tg') ? Number(hp.tok.slice(2)) : 0; await hub(this.env).trackRoom(s.code, 'uno', hid, this.online().size, s.phase); } catch {} }
-    if (!err && oldPhase !== 'over' && s.phase === 'over') {
-      const ids = s.players.map(p => p.tok).filter(t => typeof t === 'string' && t.startsWith('tg')).map(t => Number(t.slice(2))).filter(Number.isFinite);
-      const winner = s.winner ? G.P(s, s.winner) : null, wid = winner?.tok?.startsWith('tg') ? Number(winner.tok.slice(2)) : null;
-      if (ids.length) try {
-        const matchKey = `${s.code}:${s.seq}`; const gameResult = await hub(this.env).game(ids, wid, matchKey);
-        for (const [userId, keys] of Object.entries(gameResult.unlocked || {})) for (const key of keys) {
-          const meta = { first_game: 'Birinchi o‘yin', first_win: 'Birinchi g‘alaba', wins_5: 'G‘alaba sari', games_10: 'Faol o‘yinchi', social_5: 'Davraning yuragi' }[key];
-          if (meta && await hub(this.env).notificationsEnabled(Number(userId))) api(this.env, 'sendMessage', { chat_id: Number(userId), text: `🏅 Yangi yutuq ochildi: ${meta}!` }).catch(() => {});
+    if (!err && oldPhase !== 'over' && s.phase === 'over') await this.settleIfFinished(oldPhase);
+  }
+  async settleIfFinished(oldPhase='play'){
+    const s=this.s;if(!s||oldPhase==='over'||s.phase!=='over'||s.settledSeq===s.seq)return;
+    s.settledSeq=s.seq;await this.save();
+    const ids=[...new Set((s.participantTgIds||s.players.map(p=>p.tok).filter(t=>typeof t==='string'&&t.startsWith('tg')).map(t=>Number(t.slice(2)))).map(Number).filter(Number.isSafeInteger))];
+    const winner=s.winner?G.P(s,s.winner):null,wid=winner?.tok?.startsWith('tg')?Number(winner.tok.slice(2)):null;
+    if(ids.length){
+      try{
+        const matchKey=`${s.code}:${s.seq}`,gameResult=await hub(this.env).game(ids,wid,matchKey,!!s.matchmaking);
+        for(const [userId,keys] of Object.entries(gameResult.unlocked||{}))for(const key of keys){
+          const meta={first_game:'Birinchi o‘yin',first_win:'Birinchi g‘alaba',wins_5:'G‘alaba sari',games_10:'Faol o‘yinchi',social_5:'Davraning yuragi'}[key];
+          if(meta&&await hub(this.env).notificationsEnabled(Number(userId)))api(this.env,'sendMessage',{chat_id:Number(userId),text:`🏅 Yangi yutuq ochildi: ${meta}!`}).catch(()=>{});
         }
-        if (s.challenge?.token && wid) await hub(this.env).finishChallenge(s.challenge.token, wid);
-        if (s.tournament?.matchId && wid) {
-          const progression = await hub(this.env).tournamentResult(s.tournament.matchId, wid);
-          if (progression?.nextMatches?.length) {
-            const h=hub(this.env),matches = await makeTournamentRooms(this.env, h, progression.nextMatches, s.tournament.id);
-            const t = await h.tournamentDetail(s.tournament.id); await notifyTournamentPlayers(this.env, h, matches, t?.title || 'Davra');
-          } else if (progression?.champion && await hub(this.env).notificationsEnabled(progression.champion)) {
-            const t=await hub(this.env).tournamentDetail(s.tournament.id);api(this.env, 'sendMessage', { chat_id: progression.champion, text: `👑 Tabriklaymiz! ${t?.title || 'Davra'} turniri chempioni bo‘ldingiz!` }).catch(() => {});
-          }
+        if(s.challenge?.token&&wid)await hub(this.env).finishChallenge(s.challenge.token,wid);
+        if(s.tournament?.matchId&&wid){
+          const progression=await hub(this.env).tournamentResult(s.tournament.matchId,wid);
+          if(progression?.nextMatches?.length){const h=hub(this.env),matches=await makeTournamentRooms(this.env,h,progression.nextMatches,s.tournament.id);const t=await h.tournamentDetail(s.tournament.id);await notifyTournamentPlayers(this.env,h,matches,t?.title||'Davra');}
+          else if(progression?.champion&&await hub(this.env).notificationsEnabled(progression.champion)){const t=await hub(this.env).tournamentDetail(s.tournament.id);api(this.env,'sendMessage',{chat_id:progression.champion,text:`👑 Tabriklaymiz! ${t?.title||'Davra'} turniri chempioni bo‘ldingiz!`}).catch(()=>{});}
         }
-      } catch (e) { console.error('Hub match settlement failed:', e); }
-    }
+        if(s.matchmaking){await hub(this.env).finishMatch(s.matchmaking.id,wid);s.closeAt=Date.now()+60_000;await this.save();await this.arm();}
+      }catch(e){console.error('Hub match settlement failed:',e);s.settledSeq=0;await this.save();}
+    } else if(s.matchmaking){await hub(this.env).finishMatch(s.matchmaking.id,wid);s.closeAt=Date.now()+60_000;await this.save();await this.arm();}
+  }
+  async markDisconnected(pid, sourceWs=null){
+    if(!this.s||!pid)return;
+    const sockets=[...this.ctx.getWebSockets()].filter(ws=>ws!==sourceWs&&ws.readyState===1);
+    const hasSamePlayer=sockets.some(ws=>ws.deserializeAttachment()?.pid===pid);
+    if(hasSamePlayer)return; // another live tab still owns this player session
+    const p=G.P(this.s,pid);if(!p||p.bot)return;
+    if(!p.disconnectedAt)p.disconnectedAt=Date.now();
+    const hasAnyPlayer=sockets.some(ws=>!!ws.deserializeAttachment()?.pid);
+    this.s.emptyAt=hasAnyPlayer?0:Date.now()+lifecycle.emptyRoomGraceMs;
+    await this.save();await this.arm();this.pub();await this.markRoomActivity();
+  }
+  async forceCloseRoom(reason='room-closed'){
+    if(!this.s)return false;const code=this.s.code;
+    if(this.s.matchmaking)try{await hub(this.env).abortMatch(this.s.matchmaking.id);}catch{}
+    try{await hub(this.env).closeRoom(code);}catch{}
+    for(const ws of this.ctx.getWebSockets())try{ws.send(JSON.stringify({t:'err',m:'Xona yopildi.'}));ws.close(4003,reason);}catch{}
+    await this.ctx.storage.deleteAll();this.s=null;return true;
   }
   async markRoomActivity(){if(!this.s)return;try{const online=this.online();const hp=G.P(this.s,this.s.host),hid=hp?.tok?.startsWith('tg')?Number(hp.tok.slice(2)):0;await hub(this.env).trackRoom(this.s.code,'uno',hid,online.size,this.s.phase);}catch(e){console.error('Room activity update failed',e);}}
-  async scheduleEmptyClose(){if(!this.s||this.online().size)return;this.s.emptyAt=Date.now()+10000;await this.save();await this.arm();await this.markRoomActivity();}
-  async closeEmptyRoom(){if(!this.s||this.online().size)return false;const code=this.s.code;try{await hub(this.env).closeRoom(code);}catch(e){console.error('Room metadata close failed',e);}for(const ws of this.ctx.getWebSockets()){try{ws.close(4003,'room-empty');}catch{}}await this.ctx.storage.deleteAll();this.s=null;return true;}
-  async webSocketClose(ws){try{ws.close();}catch{}this.pub();if(!this.online().size)await this.scheduleEmptyClose();else await this.markRoomActivity();}
-  async webSocketError(){this.pub();if(!this.online().size)await this.scheduleEmptyClose();else await this.markRoomActivity();}
+  async scheduleEmptyClose(){if(!this.s||this.online().size)return;this.s.emptyAt=Date.now()+lifecycle.emptyRoomGraceMs;await this.save();await this.arm();await this.markRoomActivity();}
+  async closeEmptyRoom(){if(!this.s||this.online().size)return false;return this.forceCloseRoom('room-empty');}
+  async webSocketClose(ws){const a=ws?.deserializeAttachment?.();if(a?.pid)await this.markDisconnected(a.pid,ws);else if(!this.online().size)await this.scheduleEmptyClose();}
+  async webSocketError(ws){const a=ws?.deserializeAttachment?.();if(a?.pid)await this.markDisconnected(a.pid,ws);else if(!this.online().size)await this.scheduleEmptyClose();}
   async configureChallenge(token,challengerId,targetId=0){if(!this.s)return false;this.s.challenge={token:String(token),challengerId:Number(challengerId),targetId:Number(targetId)||0};this.s.rules.match=false;await this.save();return true;}
   async configureTournament(tournamentId,matchId,p1,p2){if(!this.s)return false;this.s.tournament={id:String(tournamentId),matchId:String(matchId),players:[Number(p1),Number(p2)]};this.s.rules.match=false;await this.save();return true;}
+  async configureMatchmaking(matchId,p1,p2){if(!this.s||this.s.phase!=='lobby')return false;this.s.matchmaking={id:String(matchId),players:[Number(p1),Number(p2)],expires:Date.now()+lifecycle.matchmakingRoomTtlMs};this.s.rules.match=false;this.s.rules.stack=false;this.s.rules.chal=true;await this.save();await this.arm();return true;}
   async adminClose(){if(!this.s)return false;for(const ws of this.ctx.getWebSockets()){try{ws.send(JSON.stringify({t:'err',m:'Admin tomonidan xona yopildi'}));ws.close(4003,'admin-closed');}catch{}}await this.ctx.storage.deleteAll();this.s=null;return true;}
-  async alarm(){const s=this.s;if(!s)return;const now=Date.now();
+  async alarm(){
+    const s=this.s;if(!s)return;const now=Date.now();
+    // Backfill lifecycle deadlines for rooms created by older deployments.
+    if(!Number(s.idleAt))s.idleAt=now+roomIdleWindow(s.phase);
+    if(!Number(s.emptyAt)&&!this.online().size)s.emptyAt=now+lifecycle.emptyRoomGraceMs;
+    // Detect dead transports even when the browser never completed a clean close handshake.
+    for(const ws of this.ctx.getWebSockets()){
+      const a=ws.deserializeAttachment();if(!a?.pid||ws.readyState!==1)continue;
+      let stamp=null;try{stamp=this.ctx.getWebSocketAutoResponseTimestamp?.(ws)||null;}catch{}
+      const last=stamp instanceof Date?stamp.getTime():Number(a.connectedAt)||now;
+      if(heartbeatExpired(last,now,lifecycle.heartbeatTimeoutMs)){
+        try{ws.close(4004,'heartbeat-timeout');}catch{}
+        await this.markDisconnected(a.pid,ws);
+      }
+    }
+    const online=this.online();
+    for(const p of [...s.players])if(!p.bot&&p.disconnectedAt&&now>=Number(p.disconnectedAt)+lifecycle.disconnectGraceMs&&!online.has(p.id)){
+      const oldPhase=s.phase;const result=G.removePlayer(s,p.id);
+      if(result.removed){
+        if(s.matchmaking&&s.phase==='lobby'){
+          await hub(this.env).cancelMatch(s.matchmaking.id);
+          await this.forceCloseRoom('match-player-timeout');return;
+        }
+        s.seq++;this.sched();await this.save();await this.arm();this.pub();
+        if(oldPhase!=='over'&&s.phase==='over')await this.settleIfFinished(oldPhase);
+        await this.markRoomActivity();
+      }
+    }
     if(s.emptyAt&&now>=s.emptyAt){if(!this.online().size){await this.closeEmptyRoom();return;}s.emptyAt=0;}
+    if(s.idleAt&&now>=s.idleAt){await this.forceCloseRoom('room-idle-timeout');return;}
+    if(s.matchmaking&&s.phase==='lobby'&&s.matchmaking.expires&&now>=s.matchmaking.expires){await this.forceCloseRoom('matchmaking-timeout');return;}
+    if(s.closeAt&&now>=s.closeAt){await this.forceCloseRoom('match-complete');return;}
     if(s.botAt&&now>=s.botAt){s.botAt=0;const current=s.phase==='play'&&this.online().size?G.P(s,G.curId(s)):null;if(current&&current.bot){await this.commit(()=>G.botAct(s,current.id,s.botDifficulty||'normal')?null:'bot');return;}}
     if(now>=s.exp){if(this.online().size)s.exp=now+DAY/2;else{await this.closeEmptyRoom();return;}}
     await this.save();await this.arm();

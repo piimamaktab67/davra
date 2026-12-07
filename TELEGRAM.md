@@ -1,4 +1,4 @@
-# Davra 2.0 — Telegram ulanishi
+# Davra V4 — Telegram ulanishi
 
 ## 1. Bot yaratish
 1. Telegram’da `@BotFather` orqali bot yarating.
@@ -21,6 +21,10 @@ BotFather’ga `/setinline` yuboring, botni tanlang va inline placeholder matnin
 - `/start` — bosh menyu.
 - `/games` — UNO haqida.
 - `/uno` — yangi xona.
+- `/random` — reytingga yaqin tasodifiy raqib qidirish.
+- `/shop` — kosmetika do‘koni.
+- `/terms` — xarid shartlari.
+- `/paysupport` — Stars xaridi bo‘yicha yordam.
 - `/profile` — profil, XP va statistika.
 - `/leaderboard` — haftalik reyting.
 - `/tournaments` — turnirlar.
@@ -40,7 +44,14 @@ Guruhda botga kerakli huquqlar berilgach `/uno` yuborish mumkin. O‘yin xonasi 
 
 Admin ruxsati `ADMIN_IDS` Secret bilan tekshiriladi. Admin panel oddiy brauzer sessiyasidan ruxsat olmaydi; Telegram imzolangan `initData` talab etiladi.
 
-## 6. Telegram imkoniyatlari
+## 6. Stars do‘koni
+1. Bot tokeni sozlangan bo‘lishi, foydalanuvchi Telegram Mini App ichidan kirishi kerak.
+2. Stars do‘koni default o‘chiq. Admin panel → Sozlamalar → Telegram Stars do‘konidan savdoni yoqing.
+3. Foydalanuvchi xarid shartlarini va voyaga yetmagan bo‘lsa ota-ona/vasiy roziligi borligini tasdiqlaydi.
+4. Telegram `XTR` invoice ochiladi. Mahsulot faqat `pre_checkout_query` tasdiqlanib, webhook orqali `successful_payment` kelgach profilga beriladi.
+5. Admin panelda bepul sovg‘a, buyurtmalar ro‘yxati va Telegram Stars refund amali mavjud. Admin o‘z akkauntiga butun katalogni bepul ochishi mumkin.
+
+## 7. Telegram imkoniyatlari
 - Profil, xona, challenge, klub va turnirlar `startapp` deep-link orqali ochiladi.
 - O‘yin natijasi Davra posteriga aylanadi va Telegram Story yoki tayyor xabar sifatida ulashiladi. `shareToStory` uchun Mini App API 7.8+, `shareMessage` uchun 8.0+ kerak; eski klientlarda oddiy `t.me/share/url` havolasi ishlatiladi.
 - Tayyor xabar ulashish uchun botning inline rejimi BotFather’da `/setinline` bilan yoqilgan bo‘lishi lozim.
@@ -48,12 +59,12 @@ Admin ruxsati `ADMIN_IDS` Secret bilan tekshiriladi. Admin panel oddiy brauzer s
 - Mini App’da to‘liq ekran va bosh ekranga qo‘shish tugmalari Telegram versiyasi qo‘llasa ishlaydi.
 - Inline query orqali foydalanuvchi istalgan chatga Davra havolasini ulashishi mumkin.
 
-## 7. Xavfsizlik va test
+## 8. Xavfsizlik va test
 - Tokenlar, `WEBHOOK_SECRET` va haqiqiy `.dev.vars` faylini GitHub’ga yuklamang.
 - Admin ro‘yxatiga faqat ishonchli Telegram ID’larni qo‘shing.
-- Challenge, xona va turnirga kirish serverda tekshiriladi.
+- Challenge, xona va turnirga kirish serverda tekshiriladi. Stars buyurtmasi, foydalanuvchi, `XTR` valyutasi, aniq miqdor va `telegram_payment_charge_id` serverda tekshiriladi.
 - Tomoshabin sessiyasi o‘yinchi qo‘llarini va sessiya tokenlarini olmasligi kerak.
 - Bot, inline, Story, Mini App va WebSocket’ni haqiqiy Telegram Android/iOS/Desktop’da alohida sinang.
 
-## 8. Migratsiya
+## 9. Migratsiya
 `wrangler.jsonc` dagi `v1`–`v4` migratsiyalarini saqlang. `v5` eski `DominoRoom` Durable Object namespace’ini o‘chiradi; bu amal qaytarilmaydi. Deploydan oldin tarixiy Domino ma’lumotlari kerak emasligiga ishonch hosil qiling.
